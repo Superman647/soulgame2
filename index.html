@@ -1,0 +1,2751 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>🌾 Nông Trại Linh Hồn</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0A0806;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  #gameWrapper {
+    position: relative;
+    display: inline-block;
+  }
+  #gameCanvas {
+    display: block;
+    image-rendering: pixelated;
+    cursor: none;
+  }
+  #ui {
+    position: absolute; top: 0; left: 0;
+    pointer-events: none;
+    width: 100%; height: 100%;
+  }
+  #titleScreen {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background: #0A0806;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 100;
+    transition: opacity 1s ease;
+  }
+  #titleScreen h1 {
+    font-size: 42px; color: #D4A040;
+    text-shadow: 0 0 20px #D4A040, 0 2px 0 #6A4010;
+    letter-spacing: 4px;
+    animation: titlePulse 2s ease-in-out infinite;
+  }
+  #titleScreen .subtitle {
+    color: #A09060; font-size: 16px; margin-top: 8px; letter-spacing: 2px;
+  }
+  #titleScreen .desc {
+    color: #808060; font-size: 12px; margin-top: 20px; text-align: center; max-width: 500px; line-height: 1.8;
+  }
+  #titleScreen .pressKey {
+    color: #D4A040; font-size: 18px; margin-top: 40px;
+    animation: blink 1.2s step-end infinite;
+  }
+  #titleScreen .controls {
+    color: #706850; font-size: 11px; margin-top: 30px; text-align: center; line-height: 2;
+  }
+  @keyframes titlePulse { 0%,100%{opacity:1} 50%{opacity:0.8} }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  .notification {
+    position: absolute; top: 60px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(20,15,8,0.95);
+    border: 1px solid #6A5A3A;
+    color: #E8D8A8; font-size: 13px;
+    padding: 8px 16px; border-radius: 4px;
+    pointer-events: none;
+    animation: notifAnim 3s ease forwards;
+    white-space: nowrap;
+  }
+  @keyframes notifAnim {
+    0%{opacity:0;transform:translateX(-50%) translateY(-10px)}
+    15%{opacity:1;transform:translateX(-50%) translateY(0)}
+    70%{opacity:1}
+    100%{opacity:0;transform:translateX(-50%) translateY(-5px)}
+  }
+</style>
+</head>
+<body>
+<div id="gameWrapper">
+  <canvas id="gameCanvas" width="800" height="576"></canvas>
+  <div id="ui"></div>
+  <div id="titleScreen">
+    <h1>🌾 NÔNG TRẠI LINH HỒN</h1>
+    <div class="subtitle">Soul Farm · Earthy Edition</div>
+    <div class="desc">
+      Trồng trọt dưới ánh mặt trời · Chiến đấu trong địa ngục<br>
+      Thu thập phép thuật từ thiên đường · Xây dựng nông trại huyền diệu
+    </div>
+    <div class="pressKey">[ NHẤN ENTER ĐỂ BẮT ĐẦU ]</div>
+    <div class="controls">
+      WASD / ↑↓←→ = Di chuyển &nbsp;|&nbsp; E = Tương tác / Thu hoạch<br>
+      1-5 = Chọn công cụ &nbsp;|&nbsp; I = Túi đồ &nbsp;|&nbsp; ESC = Menu<br>
+      Hoe(1): Cày đất &nbsp;|&nbsp; Can(2): Tưới nước &nbsp;|&nbsp; Sword(3): Chiến đấu<br>
+      Axe(4): Chặt cây &nbsp;|&nbsp; Pickaxe(5): Đào đá
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  NÔNG TRẠI LINH HỒN — Soul Farm
+//  A Stardew Valley-inspired browser game
+//  Color palette: DaisyNiko's Earthy Recolour
+// ============================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 800, H = 576;
+const TILE = 32;
+
+// ─── PALETTE ────────────────────────────────────────────────
+const P = {
+  // Grass & Nature
+  grass: '#7B9E5A', grassL: '#8BAF6A', grassD: '#5A7A3A',
+  grassFlower: '#E8C060', grassDk2: '#4A6A2A',
+  // Dirt & Soil
+  dirt: '#A07850', dirtL: '#B88A60', dirtD: '#7A5830',
+  tilled: '#5A3218', tilledW: '#40220A',
+  // Paths & Stone
+  path: '#B8956A', pathL: '#C8A57A', pathD: '#9A7A50',
+  stone: '#8A8070', stoneL: '#A09880', stoneD: '#6A6050',
+  stoneBrick: '#787060', stoneBrickL: '#888070',
+  // Water
+  water: '#4A7FA5', waterL: '#6A9FC5', waterD: '#2A5A80',
+  waterShimmer: '#90C8E8',
+  // Wood
+  wood: '#8B6F47', woodL: '#A08050', woodD: '#6B4F27',
+  // Sand
+  sand: '#D4B886', sandL: '#E4C896',
+  // Hell Zone
+  hellFloor: '#1E0808', hellFloor2: '#2E1008', hellWall: '#4A1A0A',
+  hellWallL: '#6A2A0A', lava: '#C84A0A', lavaL: '#E86A1A',
+  lavaGlow: '#FF9040', ash: '#3A2A1A', brimstone: '#5A3A1A',
+  hellCrystal: '#C01060', hellCrystalL: '#E030A0',
+  // Heaven Zone
+  cloud: '#E8ECFF', cloudL: '#F8FBFF', cloudD: '#C8D0F0',
+  cloudShadow: '#B0B8E0',
+  goldFloor: '#C4942A', goldFloorL: '#E4B44A', goldAccent: '#F8D870',
+  divineBlue: '#80B8FF', divinePurple: '#C8A0FF',
+  heavenWall: '#D0D8FF', heavenCrystal: '#40C0FF',
+  // Village
+  roofRed: '#A04030', roofBlue: '#3050A0', roofGreen: '#3A7030',
+  roofGold: '#B08020',
+  // UI
+  uiBg: 'rgba(18,12,6,0.93)', uiBorder: '#6A5A3A',
+  uiText: '#E8D8A8', uiAccent: '#D4A040', uiDim: '#908060',
+  uiGreen: '#40A840', uiRed: '#C04040', uiBlue: '#4080C8',
+  uiPurple: '#9050C8',
+  healthRed: '#C04040', healthRedL: '#E06060',
+  staminaYellow: '#C0A020',
+  expBlue: '#4080C8',
+};
+
+// ─── TILE TYPES ──────────────────────────────────────────────
+const T = {
+  VOID:0, GRASS:1, GRASS_F:2, DIRT:3, TILLED:4, WATERED:5,
+  PATH:6, PATH_STONE:7, WATER:8, WATER_EDGE:9,
+  STONE_WALL:10, STONE_FLOOR:11, WOOD_WALL:12, WOOD_FLOOR:13,
+  TREE:14, TREE2:15, ROCK:16, ROCK2:17, FENCE_H:18, FENCE_V:19,
+  SAND:20, SAND_WET:21, GRASS_LONG:22,
+  // Buildings
+  HOUSE_WALL:30, HOUSE_ROOF:31, HOUSE_DOOR:32, HOUSE_WINDOW:33,
+  SHOP_WALL:34, INN_WALL:35, SMITH_WALL:36,
+  BED:37, CHEST:38, SHIPPING_BOX:39, WELL:40,
+  // Portals
+  PORTAL_HELL:50, PORTAL_HEAVEN:51, STAIRS_D:52, STAIRS_U:53,
+  CAVE_ENTRANCE:54, HEAVEN_GATE:55,
+  // Hell
+  HELL_FLOOR:60, HELL_WALL:61, LAVA:62, ASH:63,
+  BRIMSTONE:64, HELL_CRYSTAL:65, HELL_ALTAR:66,
+  // Heaven
+  CLOUD_F:70, CLOUD_S:71, GOLD_FLOOR:72, GOLD_PATH:73,
+  HEAVEN_WALL:74, DIVINE_CRYSTAL:75, HEAVEN_ALTAR:76,
+  CLOUD_LIGHT:77,
+};
+const SOLID = new Set([
+  T.VOID, T.STONE_WALL, T.WOOD_WALL, T.TREE, T.TREE2, T.ROCK, T.ROCK2,
+  T.FENCE_H, T.FENCE_V, T.WATER, T.WATER_EDGE,
+  T.HOUSE_WALL, T.HOUSE_ROOF, T.SHOP_WALL, T.INN_WALL, T.SMITH_WALL,
+  T.HELL_WALL, T.HEAVEN_WALL, T.LAVA, T.WELL,
+]);
+const FARMABLE = new Set([T.GRASS, T.DIRT, T.GRASS_F, T.GRASS_LONG]);
+const TILLEDSET = new Set([T.TILLED, T.WATERED]);
+
+// ─── ITEMS ──────────────────────────────────────────────────
+const ITEMS = {
+  // Tools (non-stackable)
+  HOE:          {id:1,  name:'Cái Cuốc',      icon:'🔨', type:'tool',   toolType:'hoe',    stack:1},
+  WATERING_CAN: {id:2,  name:'Bình Tưới',     icon:'💧', type:'tool',   toolType:'water',  stack:1},
+  SWORD:        {id:3,  name:'Kiếm Sắt',      icon:'⚔️', type:'weapon', atk:12, stack:1, desc:'Kiếm cơ bản'},
+  AXE:          {id:4,  name:'Rìu',           icon:'🪓', type:'tool',   toolType:'axe',    stack:1},
+  PICKAXE:      {id:5,  name:'Cuốc Chim',     icon:'⛏️', type:'tool',   toolType:'pick',   stack:1},
+  HELL_BLADE:   {id:6,  name:'Kiếm Địa Ngục', icon:'🗡️', type:'weapon', atk:28, stack:1, desc:'Rèn từ tinh thể địa ngục'},
+  ANGEL_SWORD:  {id:7,  name:'Thánh Kiếm',   icon:'✨', type:'weapon', atk:35, stack:1, desc:'Ban phước từ thiên đường'},
+  // Seeds
+  TURNIP_SEED:  {id:101,name:'Hạt Củ Cải',    icon:'🌱', type:'seed',   cropId:201, days:2, sellValue:20,  buyValue:30,  stack:99},
+  POTATO_SEED:  {id:102,name:'Hạt Khoai',     icon:'🌱', type:'seed',   cropId:202, days:3, sellValue:30,  buyValue:50,  stack:99},
+  CARROT_SEED:  {id:103,name:'Hạt Cà Rốt',   icon:'🌱', type:'seed',   cropId:203, days:4, sellValue:40,  buyValue:70,  stack:99},
+  PUMPKIN_SEED: {id:104,name:'Hạt Bí Ngô',   icon:'🌱', type:'seed',   cropId:204, days:6, sellValue:80,  buyValue:150, stack:99},
+  HELL_SEED:    {id:110,name:'Hạt Địa Ngục',  icon:'🔴', type:'seed',   cropId:210, days:3, sellValue:100, buyValue:200, stack:99},
+  ANGEL_SEED:   {id:120,name:'Hạt Thiên Đường',icon:'🔵',type:'seed',   cropId:220, days:4, sellValue:120, buyValue:250, stack:99},
+  // Crops (harvested)
+  TURNIP:       {id:201,name:'Củ Cải',         icon:'🫛', type:'crop', sellValue:60,  stack:99},
+  POTATO:       {id:202,name:'Khoai Tây',       icon:'🥔', type:'crop', sellValue:90,  stack:99},
+  CARROT:       {id:203,name:'Cà Rốt',          icon:'🥕', type:'crop', sellValue:110, stack:99},
+  PUMPKIN:      {id:204,name:'Bí Ngô',          icon:'🎃', type:'crop', sellValue:220, stack:99},
+  HELL_PEPPER:  {id:210,name:'Ớt Địa Ngục',    icon:'🌶️', type:'crop', sellValue:280, stack:99},
+  ANGEL_LILY:   {id:220,name:'Hoa Thiên Đường', icon:'🌸', type:'crop', sellValue:380, stack:99},
+  // Materials
+  STONE:        {id:301,name:'Đá',              icon:'🪨', type:'material', sellValue:5,   stack:99},
+  WOOD:         {id:302,name:'Gỗ',              icon:'🪵', type:'material', sellValue:8,   stack:99},
+  HELL_GEM:     {id:303,name:'Đá Quý Địa Ngục', icon:'💎', type:'material', sellValue:250, stack:99},
+  ANGEL_FEATHER:{id:304,name:'Lông Thiên Thần', icon:'🪶', type:'material', sellValue:350, stack:99},
+  DEMON_CORE:   {id:305,name:'Lõi Quỷ',         icon:'💀', type:'material', sellValue:600, stack:99},
+  DIVINE_SHARD: {id:306,name:'Mảnh Thánh',      icon:'✨', type:'material', sellValue:800, stack:99},
+  FIRE_CRYSTAL: {id:307,name:'Tinh Thể Lửa',    icon:'🔥', type:'material', sellValue:400, stack:99},
+  ICE_CRYSTAL:  {id:308,name:'Tinh Thể Băng',   icon:'❄️', type:'material', sellValue:450, stack:99},
+  // Consumables
+  HEALTH_POT:   {id:401,name:'Thuốc Đỏ',   icon:'🧪', type:'consumable', healHp:50,  stack:99, buyValue:80,  sellValue:40},
+  STAMINA_POT:  {id:402,name:'Thuốc Xanh', icon:'🧪', type:'consumable', healSt:50,  stack:99, buyValue:60,  sellValue:30},
+  BREAD:        {id:403,name:'Bánh Mì',    icon:'🍞', type:'consumable', healHp:20, healSt:20, stack:99, buyValue:30, sellValue:15},
+};
+const ITEM_BY_ID = {};
+Object.values(ITEMS).forEach(it => ITEM_BY_ID[it.id] = it);
+
+// ─── INPUT ──────────────────────────────────────────────────
+const Keys = {};
+const JustPressed = {};
+const JustReleased = {};
+const _kpQueue = new Set();
+const _krQueue = new Set();
+document.addEventListener('keydown', e => {
+  if (!Keys[e.code]) _kpQueue.add(e.code);
+  Keys[e.code] = true;
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  _krQueue.add(e.code);
+  Keys[e.code] = false;
+});
+function flushInput() {
+  Object.keys(JustPressed).forEach(k => delete JustPressed[k]);
+  Object.keys(JustReleased).forEach(k => delete JustReleased[k]);
+  _kpQueue.forEach(k => JustPressed[k] = true); _kpQueue.clear();
+  _krQueue.forEach(k => JustReleased[k] = true); _krQueue.clear();
+}
+function pressed(code) { return !!JustPressed[code]; }
+function held(code) { return !!Keys[code]; }
+
+// ─── AUDIO ──────────────────────────────────────────────────
+let audioCtx = null;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function playTone(freq, type='sine', vol=0.15, dur=0.1, delay=0) {
+  try {
+    const ac = getAudio();
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, ac.currentTime + delay);
+    g.gain.linearRampToValueAtTime(vol, ac.currentTime + delay + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + delay + dur);
+    o.start(ac.currentTime + delay);
+    o.stop(ac.currentTime + delay + dur + 0.01);
+  } catch(e){}
+}
+const SFX = {
+  step: () => playTone(120 + Math.random()*20, 'sine', 0.05, 0.05),
+  till: () => { playTone(180,'sawtooth',0.1,0.08); playTone(120,'sawtooth',0.1,0.06,0.05); },
+  water: () => { for(let i=0;i<3;i++) playTone(600+i*200,'sine',0.05,0.05,i*0.03); },
+  harvest: () => { playTone(440,'sine',0.15,0.1); playTone(550,'sine',0.15,0.1,0.1); playTone(660,'sine',0.15,0.15,0.2); },
+  hit: () => { playTone(80,'sawtooth',0.2,0.08); playTone(60,'square',0.1,0.06,0.04); },
+  hitEnemy: () => { playTone(220,'sawtooth',0.15,0.1); },
+  die: () => { for(let i=0;i<4;i++) playTone(300-i*50,'sawtooth',0.15,0.1,i*0.06); },
+  coin: () => { playTone(880,'sine',0.15,0.05); playTone(1100,'sine',0.15,0.05,0.06); },
+  portal: () => { for(let i=0;i<6;i++) playTone(200+i*80,'sine',0.12,0.15,i*0.05); },
+  levelup: () => { [440,550,660,880].forEach((f,i) => playTone(f,'sine',0.2,0.2,i*0.12)); },
+  newDay: () => { [523,659,784,1047].forEach((f,i) => playTone(f,'sine',0.12,0.3,i*0.1)); },
+};
+
+// ─── TILE RENDERER ──────────────────────────────────────────
+// Cache all tiles to offscreen canvases for perf
+const tileCache = {};
+function getTile(type, variant = 0) {
+  const key = `${type}_${variant}`;
+  if (tileCache[key]) return tileCache[key];
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = TILE;
+  const c = oc.getContext('2d');
+  drawTile(c, type, variant);
+  tileCache[key] = oc;
+  return oc;
+}
+
+function drawTile(c, type, variant=0) {
+  const sz = TILE;
+  c.clearRect(0,0,sz,sz);
+  switch(type) {
+    case T.VOID:
+      c.fillStyle = '#050302'; c.fillRect(0,0,sz,sz); break;
+    case T.GRASS: case T.GRASS_F: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      // Texture
+      c.fillStyle = P.grassL;
+      [[4,6],[12,2],[20,10],[26,4],[8,18],[16,22],[24,16],[2,26],[28,24]] .forEach(([x,y])=>c.fillRect(x,y,2,1));
+      c.fillStyle = P.grassD;
+      [[8,4],[14,14],[22,20],[6,24],[28,8]].forEach(([x,y])=>c.fillRect(x,y,1,2));
+      if (type===T.GRASS_F) {
+        // Flowers
+        c.fillStyle = variant===0?'#E8C060':variant===1?'#E86080':'#80C8E8';
+        c.fillRect(10,8,2,2); c.fillRect(10,7,2,1); c.fillRect(9,8,1,2); c.fillRect(11,8,1,2);
+        c.fillStyle = '#F8F0B0'; c.fillRect(10,8,2,2);
+      }
+      break;
+    }
+    case T.GRASS_LONG: {
+      c.fillStyle = P.grassD; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.grass;
+      for(let i=0;i<8;i++) { const x=i*4+1; c.fillRect(x,sz-10,2,10); c.fillRect(x,sz-14,1,6); }
+      break;
+    }
+    case T.DIRT: {
+      c.fillStyle = P.dirt; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.dirtL; [[5,5],[13,15],[23,7],[7,25],[19,20]].forEach(([x,y])=>c.fillRect(x,y,3,1));
+      c.fillStyle = P.dirtD; [[10,10],[20,18],[3,20],[26,14]].forEach(([x,y])=>c.fillRect(x,y,2,2));
+      break;
+    }
+    case T.TILLED: {
+      c.fillStyle = P.tilled; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#6A3A20';
+      for(let y=4;y<sz;y+=6) { c.fillRect(0,y,sz,2); }
+      c.fillStyle = '#4A2210';
+      for(let y=5;y<sz;y+=6) { c.fillRect(0,y,sz,1); }
+      break;
+    }
+    case T.WATERED: {
+      c.fillStyle = P.tilledW; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#50281A';
+      for(let y=4;y<sz;y+=6) { c.fillRect(0,y,sz,2); }
+      c.fillStyle = '#2A5878';
+      for(let y=5;y<sz;y+=6) c.fillRect(2,y,sz-4,1);
+      break;
+    }
+    case T.PATH: {
+      c.fillStyle = P.path; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.pathL; [[4,4],[12,8],[20,4],[8,20],[24,18],[16,26]].forEach(([x,y])=>c.fillRect(x,y,3,2));
+      c.fillStyle = P.pathD; [[8,12],[22,10],[4,28]].forEach(([x,y])=>c.fillRect(x,y,4,3));
+      break;
+    }
+    case T.PATH_STONE: {
+      c.fillStyle = P.stone; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.stoneBrick;
+      c.fillRect(0,0,sz,1); c.fillRect(0,0,1,sz); c.fillRect(sz-1,0,1,sz); c.fillRect(0,sz-1,sz,1);
+      c.fillStyle = P.stoneD;
+      c.fillRect(2,2,14,14); c.fillRect(18,2,12,14); c.fillRect(2,18,12,12); c.fillRect(16,18,14,12);
+      c.fillStyle = P.stoneL;
+      c.fillRect(3,3,12,12); c.fillRect(19,3,10,12); c.fillRect(3,19,10,10); c.fillRect(17,19,12,10);
+      break;
+    }
+    case T.WATER: {
+      const t = Date.now()/1000;
+      c.fillStyle = P.water; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.waterL;
+      for(let i=0;i<4;i++) {
+        const x = (4+i*8+Math.sin(t*1.5+i)*3)|0;
+        const y = (4+i*7+Math.cos(t*1.2+i)*2)|0;
+        c.fillRect(x,y,6+((i+1)%3),2);
+      }
+      c.fillStyle = P.waterShimmer;
+      c.fillRect((10+Math.sin(t*2)*5)|0, 8, 3, 1);
+      c.fillRect((22+Math.cos(t*1.8)*4)|0, 20, 4, 1);
+      break;
+    }
+    case T.WATER_EDGE: {
+      c.fillStyle = P.grassD; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.water; c.fillRect(0,sz/2,sz,sz/2);
+      c.fillStyle = P.waterL; c.fillRect(0,sz/2,sz,4);
+      break;
+    }
+    case T.STONE_WALL: {
+      c.fillStyle = P.stoneD; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.stone;
+      c.fillRect(1,1,sz-2,10); c.fillRect(1,13,sz/2-1,8); c.fillRect(sz/2+1,13,sz/2-2,8);
+      c.fillRect(1,23,sz-2,8);
+      c.fillStyle = P.stoneL;
+      c.fillRect(2,2,sz-4,8); c.fillRect(2,14,sz/2-3,6); c.fillRect(sz/2+2,14,sz/2-4,6);
+      c.fillRect(2,24,sz-4,6);
+      break;
+    }
+    case T.STONE_FLOOR: {
+      c.fillStyle = P.stoneBrick; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.stoneL;
+      c.fillRect(1,1,14,14); c.fillRect(17,1,14,14); c.fillRect(1,17,14,14); c.fillRect(17,17,14,14);
+      c.fillStyle = P.stone;
+      c.fillRect(2,2,12,12); c.fillRect(18,2,12,12); c.fillRect(2,18,12,12); c.fillRect(18,18,12,12);
+      c.fillStyle = P.stoneD; c.fillRect(0,16,sz,2); c.fillRect(16,0,2,sz);
+      break;
+    }
+    case T.WOOD_WALL: {
+      c.fillStyle = P.woodD; c.fillRect(0,0,sz,sz);
+      for(let y=0;y<sz;y+=8) {
+        c.fillStyle = y%16===0?P.wood:P.woodL;
+        c.fillRect(0,y,sz,7);
+        c.fillStyle = P.woodD; c.fillRect(0,y+7,sz,1);
+      }
+      break;
+    }
+    case T.WOOD_FLOOR: {
+      c.fillStyle = P.woodD; c.fillRect(0,0,sz,sz);
+      for(let y=0;y<sz;y+=8) {
+        c.fillStyle = y%16===0?P.wood:P.woodL;
+        c.fillRect(0,y,sz,7);
+      }
+      c.fillStyle = 'rgba(0,0,0,0.1)'; c.fillRect(0,0,sz,1); c.fillRect(0,0,1,sz);
+      break;
+    }
+    case T.TREE: case T.TREE2: {
+      // Tree stump base
+      c.fillStyle = P.woodD; c.fillRect(12,22,8,10);
+      c.fillStyle = P.wood; c.fillRect(13,22,6,10);
+      // Foliage
+      const tc = type===T.TREE?P.grassD:'#4A8A3A';
+      const tc2 = type===T.TREE?P.grass:'#6AA050';
+      c.fillStyle = tc; c.beginPath(); c.arc(16,13,12,0,Math.PI*2); c.fill();
+      c.fillStyle = tc2; c.beginPath(); c.arc(14,11,9,0,Math.PI*2); c.fill();
+      c.fillStyle = P.grassL; c.beginPath(); c.arc(13,10,5,0,Math.PI*2); c.fill();
+      break;
+    }
+    case T.ROCK: case T.ROCK2: {
+      c.fillStyle = P.stoneD; c.beginPath(); c.ellipse(16,18,12,10,0,0,Math.PI*2); c.fill();
+      c.fillStyle = P.stone; c.beginPath(); c.ellipse(15,17,10,8,0,0,Math.PI*2); c.fill();
+      c.fillStyle = P.stoneL; c.beginPath(); c.ellipse(12,14,5,4,0.5,0,Math.PI*2); c.fill();
+      if(type===T.ROCK2) { c.fillStyle=P.stoneD; c.beginPath(); c.ellipse(24,22,7,6,0,0,Math.PI*2); c.fill(); }
+      break;
+    }
+    case T.FENCE_H: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      // Grass texture
+      c.fillStyle = P.grassL; [[4,6],[12,2],[20,10],[26,4],[8,18],[16,22],[24,16]].forEach(([x,y])=>c.fillRect(x,y,2,1));
+      c.fillStyle = P.woodD; c.fillRect(0,14,sz,4); c.fillRect(0,14,3,18); c.fillRect(sz-3,14,3,18);
+      c.fillStyle = P.wood; c.fillRect(0,14,sz,3); c.fillRect(0,14,2,18); c.fillRect(sz-2,14,2,18);
+      break;
+    }
+    case T.FENCE_V: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.grassL; [[4,6],[12,2],[20,10],[8,18],[24,16]].forEach(([x,y])=>c.fillRect(x,y,2,1));
+      c.fillStyle = P.woodD; c.fillRect(14,0,4,sz); c.fillRect(14,0,sz/2,3); c.fillRect(14,sz-3,sz/2,3);
+      c.fillStyle = P.wood; c.fillRect(14,0,3,sz); c.fillRect(14,0,sz/2,2); c.fillRect(14,sz-2,sz/2,2);
+      break;
+    }
+    case T.SAND: {
+      c.fillStyle = P.sand; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.sandL; [[6,6],[14,4],[22,10],[4,22],[18,18],[28,26]].forEach(([x,y])=>c.fillRect(x,y,4,2));
+      break;
+    }
+    case T.HOUSE_WALL: {
+      c.fillStyle = '#C0A880'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#D0B890';
+      for(let y=0;y<sz;y+=6) { c.fillRect(0,y,sz,5); c.fillStyle='#B09870'; c.fillRect(0,y+5,sz,1); c.fillStyle='#D0B890'; }
+      break;
+    }
+    case T.HOUSE_ROOF: {
+      c.fillStyle = P.roofRed; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#C05040';
+      for(let y=0;y<sz;y+=4) { c.fillRect(0,y,sz,3); c.fillStyle='#904030'; c.fillRect(0,y+3,sz,1); c.fillStyle='#C05040'; }
+      break;
+    }
+    case T.HOUSE_DOOR: {
+      c.fillStyle = '#C0A880'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.woodD; c.fillRect(8,8,16,24);
+      c.fillStyle = P.wood; c.fillRect(9,9,14,22);
+      c.fillStyle = '#D4A040'; c.fillRect(20,19,3,3);
+      break;
+    }
+    case T.HOUSE_WINDOW: {
+      c.fillStyle = '#C0A880'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.stoneD; c.fillRect(6,6,20,20);
+      c.fillStyle = '#90C8E8'; c.fillRect(8,8,16,16);
+      c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(8,8,8,8);
+      c.fillStyle = P.stoneD; c.fillRect(15,8,2,16); c.fillRect(8,15,16,2);
+      break;
+    }
+    case T.SHOP_WALL: {
+      c.fillStyle = '#8080C0'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#9090D0';
+      for(let y=0;y<sz;y+=6) { c.fillRect(0,y,sz,5); c.fillStyle='#6060A0'; c.fillRect(0,y+5,sz,1); c.fillStyle='#9090D0'; }
+      break;
+    }
+    case T.INN_WALL: {
+      c.fillStyle = '#A08060'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#B09070';
+      for(let y=0;y<sz;y+=6) { c.fillRect(0,y,sz,5); c.fillStyle='#806040'; c.fillRect(0,y+5,sz,1); c.fillStyle='#B09070'; }
+      break;
+    }
+    case T.SMITH_WALL: {
+      c.fillStyle = '#808080'; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#909090';
+      for(let y=0;y<sz;y+=6) { c.fillRect(0,y,sz,5); c.fillStyle='#606060'; c.fillRect(0,y+5,sz,1); c.fillStyle='#909090'; }
+      break;
+    }
+    case T.SHIPPING_BOX: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.woodD; c.fillRect(4,8,24,20);
+      c.fillStyle = P.wood; c.fillRect(5,9,22,18);
+      c.fillStyle = P.woodD; c.fillRect(4,8,24,3); c.fillRect(4,8,3,20); c.fillRect(25,8,3,20);
+      c.fillStyle = '#D4A040'; c.fillRect(12,20,8,4);
+      c.fillStyle = '#F0C060'; c.fillRect(13,21,6,2);
+      break;
+    }
+    case T.WELL: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.stone; c.beginPath(); c.arc(16,16,10,0,Math.PI*2); c.fill();
+      c.fillStyle = P.water; c.beginPath(); c.arc(16,17,8,0,Math.PI*2); c.fill();
+      c.fillStyle = P.stoneD; c.beginPath(); c.arc(16,17,8,0,Math.PI*2); c.stroke = 2;
+      c.fillStyle = P.woodD; c.fillRect(6,6,4,4); c.fillRect(22,6,4,4); c.fillRect(4,4,2,8); c.fillRect(26,4,2,8);
+      c.fillStyle = P.wood; c.fillRect(6,4,20,3);
+      break;
+    }
+    case T.BED: {
+      c.fillStyle = P.wood; c.fillRect(4,8,24,20);
+      c.fillStyle = '#C8A0A0'; c.fillRect(5,9,22,18);
+      c.fillStyle = '#F8F0E8'; c.fillRect(5,16,22,11);
+      c.fillStyle = '#E8D0C0'; c.fillRect(5,9,22,8);
+      c.fillStyle = P.woodD; c.fillRect(4,8,3,20); c.fillRect(25,8,3,20); c.fillRect(4,8,24,3); c.fillRect(4,25,24,3);
+      break;
+    }
+    case T.CHEST: {
+      c.fillStyle = P.grass; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.woodD; c.fillRect(5,10,22,18);
+      c.fillStyle = P.wood; c.fillRect(6,11,20,16);
+      c.fillStyle = P.woodD; c.fillRect(5,10,22,4); c.fillRect(5,24,22,4);
+      c.fillStyle = '#D4A040'; c.fillRect(13,17,6,4); c.fillRect(14,18,4,4);
+      c.fillStyle = '#F0C060'; c.fillRect(14,18,4,2);
+      break;
+    }
+    // Portals
+    case T.CAVE_ENTRANCE: case T.PORTAL_HELL: {
+      c.fillStyle = P.stone; c.fillRect(0,0,sz,sz);
+      const grd = c.createRadialGradient(16,20,2,16,20,12);
+      grd.addColorStop(0,'#C84A0A'); grd.addColorStop(0.5,'#601808'); grd.addColorStop(1,'rgba(0,0,0,0)');
+      c.fillStyle = grd; c.beginPath(); c.arc(16,20,12,0,Math.PI*2); c.fill();
+      // Arch
+      c.fillStyle = P.stoneD;
+      c.fillRect(2,10,6,22); c.fillRect(24,10,6,22); c.fillRect(2,10,28,6);
+      c.fillStyle = P.stoneL; c.fillRect(3,11,4,20); c.fillRect(25,11,4,20); c.fillRect(3,11,26,4);
+      // Glow
+      const t = Date.now()/1000;
+      c.fillStyle = `rgba(200,74,10,${0.3+Math.sin(t*2)*0.15})`;
+      c.beginPath(); c.arc(16,20,8,0,Math.PI*2); c.fill();
+      break;
+    }
+    case T.HEAVEN_GATE: case T.PORTAL_HEAVEN: {
+      c.fillStyle = P.cloud; c.fillRect(0,0,sz,sz);
+      const grd = c.createRadialGradient(16,16,2,16,16,14);
+      grd.addColorStop(0,'#FFFFFFC0'); grd.addColorStop(0.4,'#A0C8FF80'); grd.addColorStop(1,'rgba(0,0,0,0)');
+      c.fillStyle = grd; c.beginPath(); c.arc(16,16,14,0,Math.PI*2); c.fill();
+      // Gate pillars
+      c.fillStyle = P.goldFloor;
+      c.fillRect(2,4,6,28); c.fillRect(24,4,6,28); c.fillRect(2,4,28,6);
+      c.fillStyle = P.goldFloorL; c.fillRect(3,5,4,26); c.fillRect(25,5,4,26); c.fillRect(3,5,26,4);
+      const t2 = Date.now()/1000;
+      c.fillStyle = `rgba(200,220,255,${0.4+Math.sin(t2*1.5)*0.2})`;
+      c.beginPath(); c.arc(16,16,8,0,Math.PI*2); c.fill();
+      break;
+    }
+    case T.STAIRS_D: {
+      c.fillStyle = P.stone; c.fillRect(0,0,sz,sz);
+      for(let i=0;i<4;i++) { c.fillStyle = i%2===0?P.stoneD:P.stoneL; c.fillRect(2+i*2,2+i*7,sz-4-i*4,6); }
+      c.fillStyle = '#C84A0A'; c.beginPath(); c.arc(16,26,6,0,Math.PI*2); c.fill();
+      break;
+    }
+    case T.STAIRS_U: {
+      c.fillStyle = P.goldFloor; c.fillRect(0,0,sz,sz);
+      for(let i=0;i<4;i++) { c.fillStyle = i%2===0?P.goldFloorL:P.goldFloor; c.fillRect(2+(3-i)*2,2+i*7,sz-4-(3-i)*4,6); }
+      c.fillStyle = '#A0C8FF'; c.beginPath(); c.arc(16,26,6,0,Math.PI*2); c.fill();
+      break;
+    }
+    // HELL TILES
+    case T.HELL_FLOOR: {
+      c.fillStyle = P.hellFloor; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.hellFloor2;
+      [[3,5],[11,3],[19,9],[7,19],[23,13],[27,25]].forEach(([x,y])=>c.fillRect(x,y,4,2));
+      c.fillStyle = '#3A1008';
+      [[5,12],[15,22],[25,6],[9,28]].forEach(([x,y])=>c.fillRect(x,y,3,3));
+      break;
+    }
+    case T.HELL_WALL: {
+      c.fillStyle = P.hellWall; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.hellWallL;
+      c.fillRect(1,1,sz-2,10); c.fillRect(1,13,sz/2-1,8); c.fillRect(sz/2+1,13,sz/2-2,8); c.fillRect(1,23,sz-2,8);
+      c.fillStyle = '#800800';
+      c.fillRect(3,3,3,3); c.fillRect(18,15,4,2); c.fillRect(8,25,5,2);
+      break;
+    }
+    case T.LAVA: {
+      const t = Date.now()/800;
+      c.fillStyle = P.lava; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.lavaL;
+      for(let i=0;i<5;i++) {
+        const x = (i*7+Math.sin(t+i)*4+2)|0;
+        const y = (6+i*5+Math.cos(t*1.3+i)*3)|0;
+        c.fillRect(x,y,5+((i*3)%5),3);
+      }
+      c.fillStyle = P.lavaGlow;
+      c.fillRect((4+Math.sin(t)*5)|0, 5, 4, 2);
+      c.fillRect((16+Math.cos(t*1.2)*6)|0, 15, 6, 2);
+      c.fillRect((6+Math.sin(t*0.8)*4)|0, 25, 3, 2);
+      break;
+    }
+    case T.ASH: {
+      c.fillStyle = P.ash; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#4A3020'; [[5,8],[15,5],[24,12],[8,22],[20,20]].forEach(([x,y])=>c.fillRect(x,y,3,2));
+      c.fillStyle = P.hellFloor; [[10,14],[22,26],[4,28]].forEach(([x,y])=>c.fillRect(x,y,5,3));
+      break;
+    }
+    case T.BRIMSTONE: {
+      c.fillStyle = P.brimstone; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#C08040'; [[4,4],[12,12],[22,6],[8,24],[26,20]].forEach(([x,y])=>c.fillRect(x,y,4,3));
+      c.fillStyle = '#E0A060'; [[6,6],[14,14],[24,8]].forEach(([x,y])=>c.fillRect(x,y,2,2));
+      break;
+    }
+    case T.HELL_CRYSTAL: {
+      c.fillStyle = P.hellFloor; c.fillRect(0,0,sz,sz);
+      const t3 = Date.now()/500;
+      c.fillStyle = P.hellCrystal;
+      c.fillRect(12,4,8,24); c.fillRect(8,8,16,16);
+      c.fillStyle = P.hellCrystalL;
+      c.fillRect(14,4,4,24); c.fillRect(8,12,16,8);
+      c.fillStyle = `rgba(255,100,200,${0.4+Math.sin(t3)*0.3})`;
+      c.beginPath(); c.arc(16,16,8,0,Math.PI*2); c.fill();
+      break;
+    }
+    // HEAVEN TILES
+    case T.CLOUD_F: case T.CLOUD_LIGHT: {
+      c.fillStyle = type===T.CLOUD_F?P.cloud:P.cloudL; c.fillRect(0,0,sz,sz);
+      c.fillStyle = type===T.CLOUD_F?P.cloudD:P.cloud;
+      [[4,6],[12,2],[20,10],[8,22],[24,18],[16,28]].forEach(([x,y])=>c.fillRect(x,y,4,2));
+      c.fillStyle = 'rgba(255,255,255,0.4)'; [[6,4],[18,8],[10,20]].forEach(([x,y])=>c.fillRect(x,y,3,2));
+      break;
+    }
+    case T.CLOUD_S: {
+      c.fillStyle = P.cloudShadow; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.cloud; c.fillRect(2,2,sz-4,sz-4);
+      c.fillStyle = P.cloudL; c.fillRect(4,4,sz-8,sz-8);
+      break;
+    }
+    case T.GOLD_FLOOR: {
+      c.fillStyle = P.goldFloor; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.goldFloorL;
+      c.fillRect(1,1,14,14); c.fillRect(17,1,14,14); c.fillRect(1,17,14,14); c.fillRect(17,17,14,14);
+      c.fillStyle = P.goldAccent;
+      [[4,4],[20,4],[4,20],[20,20]].forEach(([x,y])=>c.fillRect(x,y,2,2));
+      c.fillStyle = P.goldFloor; c.fillRect(0,16,sz,2); c.fillRect(16,0,2,sz);
+      break;
+    }
+    case T.GOLD_PATH: {
+      c.fillStyle = P.goldFloor; c.fillRect(0,0,sz,sz);
+      c.fillStyle = P.goldAccent; [[4,4],[12,8],[20,4],[8,20],[24,18]].forEach(([x,y])=>c.fillRect(x,y,4,2));
+      break;
+    }
+    case T.HEAVEN_WALL: {
+      c.fillStyle = P.heavenWall; c.fillRect(0,0,sz,sz);
+      c.fillStyle = '#E0E8FF';
+      c.fillRect(1,1,sz-2,10); c.fillRect(1,13,sz/2-1,8); c.fillRect(sz/2+1,13,sz/2-2,8); c.fillRect(1,23,sz-2,8);
+      c.fillStyle = P.goldAccent;
+      c.fillRect(3,3,3,3); c.fillRect(18,15,4,2);
+      break;
+    }
+    case T.DIVINE_CRYSTAL: {
+      c.fillStyle = P.cloud; c.fillRect(0,0,sz,sz);
+      const t4 = Date.now()/600;
+      c.fillStyle = P.heavenCrystal;
+      c.fillRect(12,4,8,24); c.fillRect(8,8,16,16);
+      c.fillStyle = '#80E0FF';
+      c.fillRect(14,4,4,24); c.fillRect(8,12,16,8);
+      c.fillStyle = `rgba(150,220,255,${0.4+Math.sin(t4)*0.3})`;
+      c.beginPath(); c.arc(16,16,8,0,Math.PI*2); c.fill();
+      break;
+    }
+    default:
+      c.fillStyle = '#FF00FF'; c.fillRect(0,0,sz,sz);
+  }
+}
+
+// ─── WORLD MAPS ──────────────────────────────────────────────
+// Map chars
+const MC = {
+  '.': T.GRASS, 'f': T.GRASS_F, 'l': T.GRASS_LONG,
+  'd': T.DIRT, 't': T.TILLED,
+  'p': T.PATH, 'P': T.PATH_STONE,
+  'W': T.WATER, 'w': T.WATER_EDGE,
+  'S': T.STONE_WALL, 's': T.STONE_FLOOR,
+  'X': T.WOOD_WALL, 'F': T.WOOD_FLOOR,
+  'T': T.TREE, 'U': T.TREE2, 'R': T.ROCK, 'r': T.ROCK2,
+  'H': T.FENCE_H, 'V': T.FENCE_V,
+  'a': T.SAND,
+  // buildings
+  'h': T.HOUSE_WALL, 'o': T.HOUSE_ROOF, 'D': T.HOUSE_DOOR, 'i': T.HOUSE_WINDOW,
+  'q': T.SHOP_WALL, 'n': T.INN_WALL, 'm': T.SMITH_WALL,
+  'b': T.BED, 'c': T.CHEST, '$': T.SHIPPING_BOX, 'L': T.WELL,
+  // portals
+  'E': T.CAVE_ENTRANCE, 'G': T.HEAVEN_GATE,
+  '[': T.STAIRS_D, ']': T.STAIRS_U,
+  // hell
+  '1': T.HELL_FLOOR, '2': T.HELL_WALL, '3': T.LAVA,
+  '4': T.ASH, '5': T.BRIMSTONE, '6': T.HELL_CRYSTAL,
+  // heaven
+  '7': T.CLOUD_F, '8': T.CLOUD_LIGHT, '9': T.GOLD_FLOOR,
+  '0': T.GOLD_PATH, 'k': T.HEAVEN_WALL, 'x': T.DIVINE_CRYSTAL,
+};
+
+function parseMap(rows) {
+  return rows.map(row => [...row].map(ch => MC[ch] !== undefined ? MC[ch] : T.VOID));
+}
+
+// FARM WORLD (30 wide x 25 tall)
+const FARM_MAP_DATA = [
+  "TTTTTTTTTTTTTTTTTTTTTTTTTTpGTT",
+  "TT....................TTTpppGpTT",
+  "T....hhhhhh...........Tpp.GppTT",
+  "T..ppohiiio...........pp..GppTT",
+  "T..ppohhhho...........p...GppTT",
+  "T..ppoDhhhop..........p..TTppT.",
+  "T..ppF######..........p..TTppT.",
+  "T..ppFFFFFF$p......pp.p..TTppT.",
+  "T..ppFF.....p......pp.p.TTTppT.",
+  "T...HHHHHHHH......ppp.ppTTTppT.",
+  "T.pppppppppp......p...ppTTTppT.",
+  "T.pppp...pp......pp...ppTTTp.T.",
+  "T.pppp...pp.....ppp...ppTTTp.T.",
+  "T.pppp...pp....ppp....pp.TTp.T.",
+  "T.pp.....pp....pp.....pp.TTp.T.",
+  "T.pp.....pp...pp......pp.TTp.T.",
+  "T.pppppppppppppp......pp.TTp.T.",
+  "T.ppppppppppp.pp.....ppp.T.p.T.",
+  "T.fffffffpppp.ppp...pppp.T.p.T.",
+  "Tff.ffffff.pp.ppp...pp.p.T.p.T.",
+  "T.f..ffff..pp.pppppppp.p.T.p.T.",
+  "T....ffff..pp.ppEpppp..p.T.p.T.",
+  "T....ffff..pp.pppppp...p.T.p.T.",
+  "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+  "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+];
+
+// VILLAGE (30 wide x 25 tall)
+const VILLAGE_MAP_DATA = [
+  "TTTTTTTTTTTTTTTTTTTTTTTTTTTTpp",
+  "TTTTppppppppppppppppppppppppppp.",
+  "TTTpp....................pppppT.",
+  "TTpp..qqqqq...nnnnn......pppTT.",
+  "TTpp..qqiiq...niiiin......ppTT.",
+  "TTpp..qDqqq...nDnnnp......ppTT.",
+  "TTpp..qqqqq...nnnnn.pppp..ppTT.",
+  "TTpp..........pppp.ppppp..ppTT.",
+  "TTpp.pppppppppppp..ppppp..ppTT.",
+  "TTpp.pp...pppppp...ppppp..ppTT.",
+  "TTpp.pp...Lppppp...ppppp..ppTT.",
+  "TTpp.pp...pppppp...ppppp..ppTT.",
+  "TTpp.pppppppppp....ppppp..ppTT.",
+  "TTpp.mmmmm.ppp.....ppppp..ppTT.",
+  "TTpp.miiim.ppp.....ppppp..ppTT.",
+  "TTpp.mDmmm.ppp.....ppppp..ppTT.",
+  "TTpp.mmmmm.ppp.....ppppp..ppTT.",
+  "TTpp.......ppp.....ppppp..ppTT.",
+  "TTpp.ppppppppp.....ppppp..ppTT.",
+  "TTpp.pppppppp......ppppp..ppTT.",
+  "TTpp.pp.....pp..............TTT",
+  "TTpp.pp.....pp..............TTT",
+  "TTpp.pp.....pp..............TTT",
+  "TTppppppppppppppppppppppppppTTT",
+  "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT.",
+];
+
+// HELL FLOOR 1 (28 wide x 22 tall)
+const HELL1_DATA = [
+  "2222222222222222222222222222",
+  "2111111111111111111111111112",
+  "2111222222111111221111111112",
+  "2111211111111111221111111112",
+  "2113211111111111221111]11112",
+  "21132111111111111111111]11112",
+  "211321114111111111111111111112",
+  "2111211341111111111111111111112",
+  "2111211341111333111111111111112",
+  "2111111111111333111221111111112",
+  "2111111111111111111221111111112",
+  "2111111111111111111221111111112",
+  "2111111222221111111111111111112",
+  "2111111211111111111111111111112",
+  "2111111211111111111111111111112",
+  "2111111211111111411111111411112",
+  "21111112111111114411111144111112",
+  "211111121111111114444441111111112",
+  "2111111211111111144444411111111112",
+  "21111112444444444444444444444111112",
+  "2111111111111111111111111111111112",
+  "2222222222222222222222222222",
+];
+
+// HELL FLOOR 2
+const HELL2_DATA = [
+  "2222222222222222222222222222",
+  "2411111111111111111111111112",
+  "2441122222211111112222111112",
+  "2444122222211333112222111112",
+  "2444122222211333112222111112",
+  "2444122211111333111111]11112",
+  "244112221111111111111111111112",
+  "24411221111611111166111111112",
+  "2441122111166111166611111112",
+  "24411111111661111666111111112",
+  "24411111111111111111111111112",
+  "24411111122222111111111111112",
+  "24411111122222111111111111112",
+  "24411111122222111111111111112",
+  "24411111111111111111111111112",
+  "24411111111111133333111111112",
+  "244111111111113333333111111112",
+  "2441111111111133333331111111112",
+  "244444444444444444444444444111112",
+  "2444444444444444444444444444411112",
+  "2444111111111111111111111111111112",
+  "2222222222222222222222222222",
+];
+
+// HELL FLOOR 3 (BOSS)
+const HELL3_DATA = [
+  "2222222222222222222222222222",
+  "2111111111111111111111111112",
+  "2111111111111111111111111112",
+  "2111111111666111666111111112",
+  "2111111116666116666111111112",
+  "2111111166661166661111111112",
+  "2111111166611166611111111112",
+  "2111111111111111111111111112",
+  "2111111111111111111111111112",
+  "2111111111111111111111111112",
+  "2111222222111111222222111112",
+  "2111211111111111111112111112",
+  "2111211111111111111112111112",
+  "2111211111111111111112111112",
+  "2111222222111111222222111112",
+  "2111111111111111111111111112",
+  "2111111111111111111111111112",
+  "211111111333333333333111111112",
+  "2111111113333333333331111111112",
+  "244444444444444444444444444111112",
+  "2111111111111111111111111111111112",
+  "2222222222222222222222222222",
+];
+
+// HEAVEN FLOOR 1
+const HEAVEN1_DATA = [
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "k777777777777777777777777778",
+  "k777kkkkkkk77777kkkkk777777k",
+  "k7770k000k777777k000k777777k",
+  "k7770k000k777777k000k777777k",
+  "k77700000k777777k000k7]77778",
+  "k7770000kk777777k000k777777k",
+  "k7770kkkk77777770000k777777k",
+  "k7770kkkk77777770000k777777k",
+  "k7770kkkk777777000000777777k",
+  "k777kkkkkk77777kkkkkk777778k",
+  "k77777777777777777777777778k",
+  "k777777778777777777788777778k",
+  "k77777778877777777788x77777k",
+  "k7777777777777777777777777k",
+  "k77778x87777777788x8777778k",
+  "k77788887777777788887777778k",
+  "k7778888887777788888877777k",
+  "k999999999999999999999999k",
+  "k000000000000000000000000k",
+  "k000000000000000000000000k",
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+];
+
+// HEAVEN FLOOR 2
+const HEAVEN2_DATA = [
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "k888888888888888888888888888k",
+  "k889k9k9k9k9k9k9k9k9k9k9k888k",
+  "k8899999999999999999999999888k",
+  "k8899999999x99999x9999999888k",
+  "k8899999999999999999999999888k",
+  "k88999999]99999999999999999888k",
+  "k8899999999999999999999999888k",
+  "k8899999999999999999999999888k",
+  "k8899kkkkk999999kkkkk999999888k",
+  "k8899k9999999999999k999999888k",
+  "k8899k9999999999999k999999888k",
+  "k8899kkkkk999999kkkkk999999888k",
+  "k8899999999999999999999999888k",
+  "k8899999999999999999999999888k",
+  "k8899999999x99999x9999999888k",
+  "k8899999999999999999999999888k",
+  "k889kkkkkkkkkkkkkkkkkkkkkk888k",
+  "k88888888888888888888888888888k",
+  "k8888888888888888888888888888k",
+  "k888888888888888888888888888k",
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+];
+
+// HEAVEN FLOOR 3 (BOSS)
+const HEAVEN3_DATA = [
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "k999999999999999999999999999k",
+  "k999999999999999999999999999k",
+  "k9990kkkk999999kkkk0999999k",
+  "k9990k999999999999k0999999k",
+  "k9990k999999999999k0999999k",
+  "k9990kkkk999999kkkk0999999k",
+  "k999999999999999999999999999k",
+  "k9x9999999999999999999x9999k",
+  "k999999999999999999999999999k",
+  "k999999999999999999999999999k",
+  "k9990kkkk999999kkkk0999999k",
+  "k9990k999999999999k0999999k",
+  "k9990k999999999999k0999999k",
+  "k9990kkkk999999kkkk0999999k",
+  "k999999999999999999999999999k",
+  "k999999999999999999999999999k",
+  "k9x99999999999999999999x99999k",
+  "k000000000000000000000000000k",
+  "k000000000000000000000000000k",
+  "k999999999999999999999999999k",
+  "kkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+];
+
+// ─── CROP SYSTEM ────────────────────────────────────────────
+class Crop {
+  constructor(tx, ty, seedItem) {
+    this.tx = tx; this.ty = ty;
+    this.seedId = seedItem.id;
+    this.cropId = seedItem.cropId;
+    this.maxDays = seedItem.days;
+    this.daysGrown = 0;
+    this.watered = false;
+    this.stage = 0; // 0-4
+  }
+  get progress() { return this.daysGrown / this.maxDays; }
+  get ready() { return this.daysGrown >= this.maxDays; }
+  advanceDay() {
+    if (this.watered && !this.ready) {
+      this.daysGrown++;
+      this.stage = Math.floor((this.daysGrown / this.maxDays) * 4);
+    }
+    this.watered = false;
+  }
+  draw(ctx, px, py) {
+    const s = this.stage;
+    const sz = TILE;
+    // Base plant sprite
+    if (s === 0) {
+      // Just planted
+      ctx.fillStyle = '#5A8830'; ctx.fillRect(px+14, py+24, 4, 6);
+      ctx.fillStyle = '#7AB840'; ctx.fillRect(px+12, py+20, 8, 6);
+    } else if (s === 1) {
+      ctx.fillStyle = P.woodD; ctx.fillRect(px+14, py+20, 4, 10);
+      ctx.fillStyle = '#50A830'; ctx.beginPath(); ctx.arc(px+16, py+18, 7, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#70C840'; ctx.beginPath(); ctx.arc(px+14, py+16, 5, 0, Math.PI*2); ctx.fill();
+    } else if (s === 2) {
+      ctx.fillStyle = P.woodD; ctx.fillRect(px+14, py+16, 4, 14);
+      ctx.fillStyle = '#40A020'; ctx.beginPath(); ctx.arc(px+16, py+14, 9, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#60C030'; ctx.beginPath(); ctx.arc(px+14, py+11, 7, 0, Math.PI*2); ctx.fill();
+      // Fruit based on crop
+      this._drawFruit(ctx, px, py, 0.5);
+    } else if (s >= 3) {
+      ctx.fillStyle = P.woodD; ctx.fillRect(px+14, py+14, 4, 16);
+      ctx.fillStyle = '#308010'; ctx.beginPath(); ctx.arc(px+16, py+12, 11, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#50A020'; ctx.beginPath(); ctx.arc(px+13, py+9, 8, 0, Math.PI*2); ctx.fill();
+      this._drawFruit(ctx, px, py, 1);
+      if (this.ready) {
+        // Sparkle
+        const t = Date.now()/300;
+        ctx.fillStyle = `rgba(255,220,0,${0.7+Math.sin(t)*0.3})`;
+        ctx.fillRect(px+12, py+4, 2, 2); ctx.fillRect(px+18, py+6, 2, 2); ctx.fillRect(px+8, py+8, 2, 2);
+      }
+    }
+  }
+  _drawFruit(ctx, px, py, opacity) {
+    const colors = {
+      201:'#F8F8E0', 202:'#C08030', 203:'#E06030',
+      204:'#E08020', 210:'#E02010', 220:'#F0A0C0'
+    };
+    const col = colors[this.cropId] || '#F0A0A0';
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(px+20, py+14, 4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px+10, py+18, 3, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ─── ENTITY BASE ────────────────────────────────────────────
+class Entity {
+  constructor(x, y, w=24, h=28) {
+    this.x = x; this.y = y; this.w = w; this.h = h;
+    this.velX = 0; this.velY = 0;
+    this.alive = true;
+    this.id = Math.random().toString(36).substr(2, 9);
+  }
+  get cx() { return this.x + this.w/2; }
+  get cy() { return this.y + this.h/2; }
+  get tx() { return Math.floor(this.cx / TILE); }
+  get ty() { return Math.floor(this.cy / TILE); }
+  bounds() { return {x:this.x, y:this.y, w:this.w, h:this.h}; }
+  overlaps(other) {
+    return this.x < other.x+other.w && this.x+this.w > other.x &&
+           this.y < other.y+other.h && this.y+this.h > other.y;
+  }
+}
+
+// ─── PLAYER ─────────────────────────────────────────────────
+class Player extends Entity {
+  constructor(x, y) {
+    super(x, y, 20, 24);
+    this.hp = 100; this.maxHp = 100;
+    this.stamina = 100; this.maxStamina = 100;
+    this.level = 1; this.xp = 0; this.xpNext = 50;
+    this.gold = 200;
+    this.atk = 12; this.def = 2; this.speed = 2.5;
+    this.inventory = [
+      {item: ITEMS.HOE, qty: 1},
+      {item: ITEMS.WATERING_CAN, qty: 1},
+      {item: ITEMS.SWORD, qty: 1},
+      {item: ITEMS.AXE, qty: 1},
+      {item: ITEMS.PICKAXE, qty: 1},
+      {item: ITEMS.TURNIP_SEED, qty: 10},
+      {item: ITEMS.POTATO_SEED, qty: 5},
+      {item: ITEMS.BREAD, qty: 3},
+    ];
+    this.maxInventory = 24;
+    this.selectedSlot = 0;
+    this.dir = 2; // 0=up,1=right,2=down,3=left
+    this.animFrame = 0; this.animTimer = 0;
+    this.attackTimer = 0; this.attackCooldown = 400;
+    this.isAttacking = false; this.attackAngle = 0;
+    this.invTimer = 0; // invincibility frames
+    this.stepTimer = 0;
+    this.swimDepth = 0;
+    this.equippedWeapon = null;
+    this.floatOffset = 0;
+  }
+  get selectedItem() {
+    if (this.selectedSlot < this.inventory.length) return this.inventory[this.selectedSlot];
+    return null;
+  }
+  addItem(itemDef, qty = 1) {
+    const existing = this.inventory.find(s => s.item.id === itemDef.id && s.qty < (itemDef.stack||1));
+    if (existing && (itemDef.stack||1) > 1) {
+      existing.qty = Math.min(existing.qty + qty, itemDef.stack || 99);
+      return true;
+    }
+    if (this.inventory.length < this.maxInventory) {
+      this.inventory.push({item: itemDef, qty: Math.min(qty, itemDef.stack||99)});
+      return true;
+    }
+    return false;
+  }
+  removeItem(itemId, qty=1) {
+    const slot = this.inventory.find(s => s.item.id === itemId);
+    if (!slot) return false;
+    slot.qty -= qty;
+    if (slot.qty <= 0) this.inventory.splice(this.inventory.indexOf(slot), 1);
+    return true;
+  }
+  hasItem(itemId, qty=1) {
+    const slot = this.inventory.find(s => s.item.id === itemId);
+    return slot && slot.qty >= qty;
+  }
+  countItem(itemId) {
+    const slot = this.inventory.find(s => s.item.id === itemId);
+    return slot ? slot.qty : 0;
+  }
+  gainXP(amount) {
+    this.xp += amount;
+    while (this.xp >= this.xpNext) {
+      this.xp -= this.xpNext;
+      this.level++;
+      this.xpNext = Math.floor(this.xpNext * 1.5);
+      this.maxHp += 20; this.hp = this.maxHp;
+      this.maxStamina += 10; this.stamina = this.maxStamina;
+      this.atk += 3; this.def += 1;
+      SFX.levelup();
+      return true; // leveled up
+    }
+    return false;
+  }
+  takeDamage(dmg) {
+    if (this.invTimer > 0) return 0;
+    const actual = Math.max(1, dmg - this.def);
+    this.hp = Math.max(0, this.hp - actual);
+    this.invTimer = 800;
+    SFX.hit();
+    return actual;
+  }
+  update(dt, world) {
+    // Timers
+    if (this.attackTimer > 0) this.attackTimer -= dt;
+    if (this.invTimer > 0) this.invTimer -= dt;
+    if (this.attackTimer <= 0) this.isAttacking = false;
+
+    // Stamina regen
+    this.stamina = Math.min(this.maxStamina, this.stamina + 2 * (dt/1000));
+
+    // Movement
+    let dx = 0, dy = 0;
+    if (held('KeyW') || held('ArrowUp')) dy = -1;
+    if (held('KeyS') || held('ArrowDown')) dy = 1;
+    if (held('KeyA') || held('ArrowLeft')) dx = -1;
+    if (held('KeyD') || held('ArrowRight')) dx = 1;
+
+    if (dx !== 0 && dy !== 0) { dx *= 0.707; dy *= 0.707; }
+    if (dx < 0) this.dir = 3;
+    else if (dx > 0) this.dir = 1;
+    else if (dy < 0) this.dir = 0;
+    else if (dy > 0) this.dir = 2;
+
+    const spd = this.speed * TILE * (dt/1000);
+    if (dx !== 0 || dy !== 0) {
+      this._move(dx * spd, 0, world);
+      this._move(0, dy * spd, world);
+      this.animTimer += dt;
+      if (this.animTimer > 150) { this.animFrame = (this.animFrame+1)%4; this.animTimer = 0; }
+      this.stepTimer += dt;
+      if (this.stepTimer > 300) { SFX.step(); this.stepTimer = 0; }
+    } else {
+      this.animFrame = 0;
+    }
+
+    // Float idle animation
+    this.floatOffset = Math.sin(Date.now()/800)*1.5;
+  }
+  _move(dx, dy, world) {
+    const nx = this.x + dx, ny = this.y + dy;
+    const px = Math.floor(nx / TILE), py = Math.floor(ny / TILE);
+    const pr = Math.floor((nx + this.w - 1) / TILE);
+    const pb = Math.floor((ny + this.h - 1) / TILE);
+    const checkTile = (tx, ty) => {
+      const t = world.getTile(tx, ty);
+      return SOLID.has(t);
+    };
+    if (!checkTile(px, py) && !checkTile(pr, py) && !checkTile(px, pb) && !checkTile(pr, pb))
+      this.x = nx;
+    const ny2 = this.y + dy;
+    const py2 = Math.floor(ny2 / TILE);
+    const pb2 = Math.floor((ny2 + this.h - 1) / TILE);
+    if (!checkTile(Math.floor(this.x/TILE), py2) && !checkTile(Math.floor((this.x+this.w-1)/TILE), py2) &&
+        !checkTile(Math.floor(this.x/TILE), pb2) && !checkTile(Math.floor((this.x+this.w-1)/TILE), pb2))
+      this.y = ny2;
+  }
+  draw(ctx, screenX, screenY) {
+    const x = screenX, y = screenY + this.floatOffset;
+    const d = this.dir, f = this.animFrame;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(x+10, y+this.h+2, 9, 4, 0, 0, Math.PI*2); ctx.fill();
+
+    // Body blink when invincible
+    if (this.invTimer > 0 && Math.floor(this.invTimer/80)%2 === 1) return;
+
+    // Body color scheme - earthy warm tones
+    const skinCol = '#E8C090';
+    const hairCol = '#6B4020';
+    const shirtCol = '#6A8050';
+    const pantsCol = '#504030';
+    const bootCol = '#3A2818';
+    const hatCol = '#8B5020';
+
+    // Legs (animated walk)
+    ctx.fillStyle = pantsCol;
+    if (d === 2 || d === 0) { // front/back
+      const legOff = f===1?-2:f===3?2:0;
+      ctx.fillRect(x+5, y+16, 4, 8); // left leg
+      ctx.fillRect(x+11, y+16, 4, 8); // right leg
+      ctx.fillStyle = bootCol;
+      ctx.fillRect(x+4, y+22, 5, 2+(f===1?1:0));
+      ctx.fillRect(x+11, y+22, 5, 2+(f===3?1:0));
+    } else {
+      ctx.fillRect(x+6, y+16, 8, 8);
+      ctx.fillStyle = bootCol;
+      ctx.fillRect(x+(d===1?8:5), y+22, 7, 2);
+    }
+
+    // Body (shirt)
+    ctx.fillStyle = shirtCol;
+    ctx.fillRect(x+3, y+8, 14, 10);
+    // Arm
+    if (d === 1) ctx.fillRect(x+15, y+8, 4, 8);
+    else if (d === 3) ctx.fillRect(x+1, y+8, 4, 8);
+    else { ctx.fillRect(x+1, y+8, 4, 7); ctx.fillRect(x+15, y+8, 4, 7); }
+
+    // Attack swing visual
+    if (this.isAttacking) {
+      const selItem = this.selectedItem;
+      const isWeapon = selItem && selItem.item.type === 'weapon';
+      if (isWeapon) {
+        ctx.save();
+        ctx.translate(x+10, y+12);
+        ctx.rotate(this.attackAngle);
+        ctx.fillStyle = '#C0C0D0';
+        ctx.fillRect(-2, 0, 4, 18);
+        ctx.fillStyle = '#D4A040';
+        ctx.fillRect(-3, -4, 6, 6);
+        ctx.restore();
+      }
+    }
+
+    // Head
+    ctx.fillStyle = skinCol;
+    ctx.fillRect(x+4, y+1, 12, 10);
+    // Hair / hat
+    ctx.fillStyle = hairCol;
+    ctx.fillRect(x+4, y+1, 12, 4);
+    ctx.fillStyle = hatCol;
+    ctx.fillRect(x+3, y+0, 14, 3);
+    ctx.fillRect(x+5, y-3, 10, 4);
+    // Eyes
+    ctx.fillStyle = '#2A1808';
+    if (d === 2) { ctx.fillRect(x+6, y+5, 2, 2); ctx.fillRect(x+12, y+5, 2, 2); }
+    else if (d === 0) { ctx.fillRect(x+6, y+5, 2, 1); ctx.fillRect(x+12, y+5, 2, 1); }
+    else if (d === 1) { ctx.fillRect(x+13, y+5, 2, 2); }
+    else { ctx.fillRect(x+5, y+5, 2, 2); }
+  }
+}
+
+// ─── MONSTER ─────────────────────────────────────────────────
+class Monster extends Entity {
+  constructor(x, y, def) {
+    super(x, y, def.w || 22, def.h || 26);
+    this.def = def;
+    this.name = def.name;
+    this.hp = def.hp; this.maxHp = def.hp;
+    this.atk = def.atk; this.spd = def.spd || 1.2;
+    this.xpReward = def.xp; this.goldReward = def.gold || 0;
+    this.drops = def.drops || [];
+    this.state = 'patrol';
+    this.patrolTimer = 0; this.patrolDir = {x:0, y:0};
+    this.attackTimer = 0; this.attackCooldown = def.atkCooldown || 1200;
+    this.aggro = false;
+    this.aggroRange = def.aggroRange || 5 * TILE;
+    this.hitFlash = 0;
+    this.type = def.type || 'normal'; // 'normal' | 'boss'
+  }
+  takeDamage(dmg) {
+    const actual = Math.max(1, dmg - (this.def.def || 0));
+    this.hp = Math.max(0, this.hp - actual);
+    this.hitFlash = 200;
+    if (this.hp <= 0) { this.alive = false; SFX.die(); }
+    else SFX.hitEnemy();
+    return actual;
+  }
+  update(dt, player, world) {
+    if (!this.alive) return;
+    if (this.attackTimer > 0) this.attackTimer -= dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    const dx = player.cx - this.cx, dy = player.cy - this.cy;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+
+    if (dist < this.aggroRange) { this.aggro = true; this.state = 'chase'; }
+    else if (dist > this.aggroRange * 1.5) { this.aggro = false; this.state = 'patrol'; }
+
+    if (this.state === 'chase') {
+      const spd = this.spd * TILE * (dt/1000);
+      if (dist > 2) {
+        const mx = (dx/dist)*spd, my = (dy/dist)*spd;
+        this._move(mx, my, world);
+      }
+      // Attack
+      if (dist < TILE*1.2 && this.attackTimer <= 0) {
+        player.takeDamage(this.atk);
+        this.attackTimer = this.attackCooldown;
+      }
+    } else {
+      // Patrol
+      this.patrolTimer -= dt;
+      if (this.patrolTimer <= 0) {
+        const angle = Math.random() * Math.PI * 2;
+        this.patrolDir = {x: Math.cos(angle), y: Math.sin(angle)};
+        this.patrolTimer = 800 + Math.random() * 1200;
+      }
+      const pspd = this.spd * 0.4 * TILE * (dt/1000);
+      this._move(this.patrolDir.x * pspd, this.patrolDir.y * pspd, world);
+    }
+  }
+  _move(dx, dy, world) {
+    const nx = this.x + dx;
+    if (!SOLID.has(world.getTile(Math.floor(nx/TILE), this.ty)) &&
+        !SOLID.has(world.getTile(Math.floor((nx+this.w-1)/TILE), this.ty)))
+      this.x = nx;
+    const ny = this.y + dy;
+    if (!SOLID.has(world.getTile(this.tx, Math.floor(ny/TILE))) &&
+        !SOLID.has(world.getTile(this.tx, Math.floor((ny+this.h-1)/TILE))))
+      this.y = ny;
+  }
+  draw(ctx, sx, sy) {
+    if (this.hitFlash > 0 && Math.floor(this.hitFlash/50)%2===1) {
+      ctx.globalAlpha = 0.5;
+    }
+    this.def.draw(ctx, sx, sy, this);
+    ctx.globalAlpha = 1;
+
+    // HP bar
+    if (this.hp < this.maxHp) {
+      const bw = this.w + 4, bh = 4;
+      const bx = sx - 2, by = sy - 8;
+      ctx.fillStyle = '#400000'; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = '#C04040';
+      ctx.fillRect(bx, by, Math.floor(bw * (this.hp/this.maxHp)), bh);
+      ctx.strokeStyle = '#000000'; ctx.lineWidth=1; ctx.strokeRect(bx, by, bw, bh);
+    }
+    // Boss crown
+    if (this.type === 'boss') {
+      ctx.fillStyle = '#FFD700';
+      ctx.fillRect(sx+2, sy-14, 4, 4); ctx.fillRect(sx+8, sy-16, 4, 6); ctx.fillRect(sx+14, sy-14, 4, 4);
+    }
+  }
+}
+
+// Monster definitions
+const MONSTER_DEFS = {
+  imp: {
+    name: 'Quỷ Nhỏ', hp: 25, atk: 6, spd: 1.6, xp: 12, gold: 5,
+    aggroRange: 5*TILE, atkCooldown: 1000, w:20, h:24,
+    drops: [{item: ITEMS.HELL_GEM, chance: 0.2, qty:1}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/300;
+      // Body
+      ctx.fillStyle = '#C04040'; ctx.fillRect(x+3, y+8, 14, 14);
+      // Head
+      ctx.fillStyle = '#E05050'; ctx.fillRect(x+4, y+2, 12, 10);
+      // Horns
+      ctx.fillStyle = '#802020'; ctx.fillRect(x+5, y-1, 3, 5); ctx.fillRect(x+12, y-1, 3, 5);
+      // Eyes
+      ctx.fillStyle = '#FFE000'; ctx.fillRect(x+6, y+5, 3, 2); ctx.fillRect(x+11, y+5, 3, 2);
+      ctx.fillStyle = '#000'; ctx.fillRect(x+7, y+5, 1, 2); ctx.fillRect(x+12, y+5, 1, 2);
+      // Wings
+      const wa = Math.sin(t)*0.3;
+      ctx.fillStyle = '#901818'; ctx.fillRect(x-3+Math.floor(wa*3), y+8, 5, 8); ctx.fillRect(x+18-Math.floor(wa*3), y+8, 5, 8);
+      // Tail
+      ctx.fillStyle = '#802020'; ctx.fillRect(x+16, y+18, 3, 3); ctx.fillRect(x+18, y+21, 2, 3);
+      // Legs
+      ctx.fillStyle = '#A03030'; ctx.fillRect(x+4, y+20, 5, 6); ctx.fillRect(x+11, y+20, 5, 6);
+    }
+  },
+  lava_slime: {
+    name: 'Slime Dung Nham', hp: 50, atk: 10, spd: 1.0, xp: 22, gold: 10,
+    aggroRange: 4*TILE, atkCooldown: 1400, w:26, h:22,
+    drops: [{item:ITEMS.FIRE_CRYSTAL, chance:0.3, qty:1},{item:ITEMS.HELL_GEM, chance:0.4, qty:2}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/500;
+      const bounce = Math.abs(Math.sin(t)) * 3;
+      ctx.fillStyle = '#C84010'; ctx.beginPath(); ctx.ellipse(x+13, y+14-bounce, 12, 9+bounce, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#E06020'; ctx.beginPath(); ctx.ellipse(x+11, y+12-bounce, 9, 7, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#FFD000'; ctx.fillRect(x+7, y+10-bounce, 3, 3); ctx.fillRect(x+15, y+10-bounce, 3, 3);
+      // Lava drip
+      ctx.fillStyle = '#C84010'; ctx.fillRect(x+10, y+20, 3, 3); ctx.fillRect(x+17, y+18, 2, 3);
+    }
+  },
+  demon_knight: {
+    name: 'Kỵ Sĩ Địa Ngục', hp: 100, atk: 18, spd: 1.4, xp: 50, gold: 30,
+    aggroRange: 6*TILE, atkCooldown: 1000, w:24, h:28, def: 4,
+    drops: [{item:ITEMS.DEMON_CORE, chance:0.25, qty:1},{item:ITEMS.HELL_GEM, chance:0.6, qty:3}],
+    draw(ctx, x, y, e) {
+      // Boots
+      ctx.fillStyle = '#200808'; ctx.fillRect(x+3, y+22, 7, 6); ctx.fillRect(x+14, y+22, 7, 6);
+      // Legs armor
+      ctx.fillStyle = '#402010'; ctx.fillRect(x+4, y+14, 6, 10); ctx.fillRect(x+14, y+14, 6, 10);
+      // Body armor
+      ctx.fillStyle = '#501808'; ctx.fillRect(x+2, y+8, 20, 14);
+      ctx.fillStyle = '#701C0A'; ctx.fillRect(x+4, y+9, 16, 12);
+      // Shoulder plates
+      ctx.fillStyle = '#301006'; ctx.fillRect(x+0, y+8, 5, 8); ctx.fillRect(x+19, y+8, 5, 8);
+      // Sword arm
+      ctx.fillStyle = '#C0A020'; ctx.fillRect(x+20, y+10, 4, 14);
+      // Helmet
+      ctx.fillStyle = '#401008'; ctx.fillRect(x+4, y+1, 16, 10);
+      ctx.fillStyle = '#601810'; ctx.fillRect(x+5, y+2, 14, 8);
+      // Visor glow
+      ctx.fillStyle = '#FF4000'; ctx.fillRect(x+6, y+5, 12, 3);
+      ctx.fillStyle = '#FF8000'; ctx.fillRect(x+8, y+5, 8, 2);
+      // Horns
+      ctx.fillStyle = '#200808'; ctx.fillRect(x+5, y-2, 3, 6); ctx.fillRect(x+16, y-2, 3, 6);
+    }
+  },
+  devil_lord: {
+    name: '⚡ QUỶ VƯƠNG ⚡', hp: 500, atk: 35, spd: 1.6, xp: 300, gold: 200,
+    aggroRange: 8*TILE, atkCooldown: 800, w:32, h:40, def:8, type:'boss',
+    drops: [{item:ITEMS.HELL_BLADE, chance:1, qty:1},{item:ITEMS.DEMON_CORE, chance:1, qty:3},{item:ITEMS.FIRE_CRYSTAL, chance:1, qty:5}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/300;
+      // Cape
+      ctx.fillStyle = '#600010'; ctx.fillRect(x+2, y+8, 28, 24);
+      // Body
+      ctx.fillStyle = '#300808'; ctx.fillRect(x+6, y+10, 20, 20);
+      ctx.fillStyle = '#501010'; ctx.fillRect(x+8, y+11, 16, 18);
+      // Wings
+      ctx.fillStyle = `rgba(120,0,20,${0.7+Math.sin(t)*0.2})`;
+      ctx.fillRect(x-8, y+8, 12, 20); ctx.fillRect(x+28, y+8, 12, 20);
+      ctx.fillRect(x-14, y+12, 8, 10); ctx.fillRect(x+38, y+12, 8, 10);
+      // Legs
+      ctx.fillStyle = '#200808'; ctx.fillRect(x+7, y+28, 8, 12); ctx.fillRect(x+17, y+28, 8, 12);
+      ctx.fillStyle = '#100404'; ctx.fillRect(x+6, y+36, 9, 4); ctx.fillRect(x+17, y+36, 9, 4);
+      // Head
+      ctx.fillStyle = '#301010'; ctx.fillRect(x+8, y+0, 16, 14);
+      ctx.fillStyle = '#501818'; ctx.fillRect(x+10, y+1, 12, 12);
+      // Crown of fire
+      ctx.fillStyle = `rgba(255,${100+Math.sin(t*2)*60},0,0.9)`;
+      ctx.fillRect(x+8, y-4, 4, 6); ctx.fillRect(x+14, y-6, 4, 8); ctx.fillRect(x+20, y-4, 4, 6);
+      // Eyes
+      ctx.fillStyle = '#FF0000';
+      ctx.fillRect(x+11, y+5, 4, 3); ctx.fillRect(x+17, y+5, 4, 3);
+      ctx.fillStyle = '#FFFF00'; ctx.fillRect(x+12, y+5, 2, 2); ctx.fillRect(x+18, y+5, 2, 2);
+      // Sword
+      ctx.fillStyle = '#808000'; ctx.fillRect(x+28, y+12, 4, 18);
+      ctx.fillStyle = '#C08000'; ctx.fillRect(x+25, y+12, 10, 4);
+      ctx.fillStyle = '#F0D000'; ctx.fillRect(x+29, y+8, 3, 5);
+    }
+  },
+  fallen_angel: {
+    name: 'Thiên Thần Sa Ngã', hp: 40, atk: 9, spd: 1.8, xp: 18, gold: 8,
+    aggroRange: 5*TILE, atkCooldown: 1100, w:22, h:26,
+    drops: [{item:ITEMS.ANGEL_FEATHER, chance:0.3, qty:1}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/400;
+      const wingFlap = Math.sin(t)*4;
+      // Wings
+      ctx.fillStyle = '#B0A090'; ctx.fillRect(x-6-Math.floor(wingFlap), y+6, 8, 14); ctx.fillRect(x+20+Math.floor(wingFlap), y+6, 8, 14);
+      ctx.fillStyle = '#808070'; ctx.fillRect(x-4-Math.floor(wingFlap*0.5), y+8, 5, 10); ctx.fillRect(x+21+Math.floor(wingFlap*0.5), y+8, 5, 10);
+      // Body
+      ctx.fillStyle = '#D0C0A0'; ctx.fillRect(x+3, y+8, 16, 14);
+      ctx.fillStyle = '#C0B090'; ctx.fillRect(x+4, y+9, 14, 12);
+      // Armor (dark, tarnished)
+      ctx.fillStyle = '#707060'; ctx.fillRect(x+4, y+9, 14, 8);
+      ctx.fillStyle = '#909080'; ctx.fillRect(x+5, y+10, 12, 6);
+      // Legs
+      ctx.fillStyle = '#C0B090'; ctx.fillRect(x+5, y+20, 5, 8); ctx.fillRect(x+12, y+20, 5, 8);
+      ctx.fillStyle = '#907060'; ctx.fillRect(x+4, y+25, 6, 3); ctx.fillRect(x+12, y+25, 6, 3);
+      // Head
+      ctx.fillStyle = '#E8D0A8'; ctx.fillRect(x+6, y+1, 10, 10);
+      // Halo (broken)
+      ctx.strokeStyle = `rgba(200,180,100,0.6)`;  ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(x+11, y-2, 6, 0.3, Math.PI*2-0.3); ctx.stroke();
+      // Eyes (dark)
+      ctx.fillStyle = '#200010'; ctx.fillRect(x+7, y+5, 2, 2); ctx.fillRect(x+12, y+5, 2, 2);
+    }
+  },
+  guardian_seraph: {
+    name: 'Thiên Thần Hộ Vệ', hp: 80, atk: 16, spd: 1.5, xp: 45, gold: 25,
+    aggroRange: 6*TILE, atkCooldown: 1100, w:24, h:28, def:3,
+    drops: [{item:ITEMS.DIVINE_SHARD, chance:0.2, qty:1},{item:ITEMS.ANGEL_FEATHER, chance:0.5, qty:2}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/350;
+      const wf = Math.sin(t)*5;
+      // Wings (white/gold)
+      ctx.fillStyle = '#F8F4E8'; ctx.fillRect(x-8-wf, y+4, 10, 18); ctx.fillRect(x+22+wf, y+4, 10, 18);
+      ctx.fillStyle = '#E8D490'; ctx.fillRect(x-6-wf*0.5, y+6, 6, 12); ctx.fillRect(x+24+wf*0.5, y+6, 6, 12);
+      // Body (bright armor)
+      ctx.fillStyle = '#E8E0C0'; ctx.fillRect(x+3, y+8, 18, 14);
+      ctx.fillStyle = '#D4C080'; ctx.fillRect(x+4, y+9, 16, 12);
+      // Chest cross
+      ctx.fillStyle = '#F0D840'; ctx.fillRect(x+11, y+10, 2, 10); ctx.fillRect(x+8, y+13, 8, 2);
+      // Legs
+      ctx.fillStyle = '#D8D0B0'; ctx.fillRect(x+5, y+20, 6, 8); ctx.fillRect(x+13, y+20, 6, 8);
+      ctx.fillStyle = '#B8A880'; ctx.fillRect(x+5, y+25, 7, 3); ctx.fillRect(x+13, y+25, 7, 3);
+      // Head
+      ctx.fillStyle = '#FAECD0'; ctx.fillRect(x+6, y+0, 12, 11);
+      ctx.fillStyle = '#E8C870'; ctx.fillRect(x+5, y+0, 14, 4); // Hair
+      // Halo
+      ctx.fillStyle = `rgba(255,220,50,${0.7+Math.sin(t)*0.2})`;
+      ctx.beginPath(); ctx.arc(x+12, y-3, 7, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,240,100,0.9)';
+      ctx.beginPath(); ctx.arc(x+12, y-3, 6, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = P.cloud; ctx.beginPath(); ctx.arc(x+12, y-3, 4, 0, Math.PI*2); ctx.fill();
+      // Eyes
+      ctx.fillStyle = '#2040A0'; ctx.fillRect(x+7, y+5, 3, 2); ctx.fillRect(x+14, y+5, 3, 2);
+      // Spear
+      ctx.fillStyle = '#D4C080'; ctx.fillRect(x+22, y+0, 3, 24);
+      ctx.fillStyle = '#F0E040'; ctx.fillRect(x+21, y-1, 5, 5);
+    }
+  },
+  archangel: {
+    name: '✨ TỔNG THIÊN THẦN ✨', hp: 600, atk: 40, spd: 1.8, xp: 400, gold: 300,
+    aggroRange: 8*TILE, atkCooldown: 700, w:36, h:44, def:10, type:'boss',
+    drops: [{item:ITEMS.ANGEL_SWORD, chance:1, qty:1},{item:ITEMS.DIVINE_SHARD, chance:1, qty:5},{item:ITEMS.ICE_CRYSTAL, chance:1, qty:5}],
+    draw(ctx, x, y, e) {
+      const t = Date.now()/400;
+      const wf = Math.sin(t)*6;
+      // Giant wings
+      ctx.fillStyle = '#F8F8FF'; ctx.fillRect(x-14-wf, y+4, 16, 28); ctx.fillRect(x+34+wf, y+4, 16, 28);
+      ctx.fillStyle = '#D8E4FF'; ctx.fillRect(x-10-wf, y+8, 10, 20); ctx.fillRect(x+36+wf, y+10, 10, 18);
+      ctx.fillStyle = '#C0D0F8'; ctx.fillRect(x-6-wf*0.5, y+12, 6, 12); ctx.fillRect(x+36+wf*0.5, y+12, 6, 12);
+      // Robe
+      ctx.fillStyle = '#E8ECFF'; ctx.fillRect(x+2, y+10, 32, 24);
+      ctx.fillStyle = '#D4D8F8'; ctx.fillRect(x+4, y+11, 28, 22);
+      // Gold trim
+      ctx.fillStyle = '#F0D060'; ctx.fillRect(x+3, y+10, 30, 3); ctx.fillRect(x+3, y+30, 30, 3);
+      // Chest emblem
+      ctx.fillStyle = '#80D0FF';
+      ctx.fillRect(x+16, y+13, 4, 14); ctx.fillRect(x+10, y+17, 16, 4);
+      ctx.beginPath(); ctx.arc(x+18, y+18, 5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(x+18, y+18, 3, 0, Math.PI*2); ctx.fill();
+      // Arms
+      ctx.fillStyle = '#E8ECFF'; ctx.fillRect(x+0, y+12, 5, 16); ctx.fillRect(x+31, y+12, 5, 16);
+      // Head
+      ctx.fillStyle = '#FAECD8'; ctx.fillRect(x+10, y+0, 16, 14);
+      ctx.fillStyle = '#F8E8B0'; ctx.fillRect(x+9, y+0, 18, 5); // Crown base
+      // Crown
+      ctx.fillStyle = '#F0D060';
+      ctx.fillRect(x+9, y-6, 4, 8); ctx.fillRect(x+15, y-8, 6, 10); ctx.fillRect(x+23, y-6, 4, 8);
+      // Crown gems
+      ctx.fillStyle = '#40C0FF'; ctx.fillRect(x+16, y-7, 4, 4);
+      ctx.fillStyle = '#FF4080'; ctx.fillRect(x+10, y-5, 3, 3); ctx.fillRect(x+23, y-5, 3, 3);
+      // Halo (huge)
+      ctx.fillStyle = `rgba(255,230,100,${0.3+Math.sin(t)*0.15})`;
+      ctx.beginPath(); ctx.arc(x+18, y-4, 16, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = `rgba(255,220,80,${0.7+Math.sin(t)*0.2})`; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(x+18, y-4, 14, 0, Math.PI*2); ctx.stroke();
+      // Eyes
+      ctx.fillStyle = '#60A0FF'; ctx.fillRect(x+12, y+6, 4, 3); ctx.fillRect(x+20, y+6, 4, 3);
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x+13, y+6, 2, 2); ctx.fillRect(x+21, y+6, 2, 2);
+      // Sword / staff
+      ctx.fillStyle = '#80C8FF'; ctx.fillRect(x+36, y-4, 4, 32);
+      ctx.fillStyle = '#F0F0FF'; ctx.fillRect(x+32, y-8, 12, 6);
+      ctx.fillStyle = `rgba(120,220,255,${0.6+Math.sin(t)*0.3})`;
+      ctx.beginPath(); ctx.arc(x+38, y-4, 7, 0, Math.PI*2); ctx.fill();
+    }
+  }
+};
+
+// ─── NPC ────────────────────────────────────────────────────
+class NPC extends Entity {
+  constructor(x, y, def) {
+    super(x, y, 20, 26);
+    this.def = def;
+    this.name = def.name;
+    this.dialogIndex = 0;
+    this.bobTimer = 0;
+    this.bobOff = 0;
+    this.facing = def.facing || 2;
+  }
+  update(dt) {
+    this.bobTimer += dt;
+    this.bobOff = Math.sin(this.bobTimer / 600) * 1.5;
+  }
+  draw(ctx, sx, sy) {
+    this.def.draw(ctx, sx, sy + this.bobOff, this);
+    // Name tag
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    const nw = this.name.length * 6 + 10;
+    ctx.fillRect(sx - nw/2 + 10, sy - 18, nw, 14);
+    ctx.fillStyle = P.uiText; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+    ctx.fillText(this.name, sx + 10, sy - 8);
+    ctx.textAlign = 'left';
+  }
+  getDialog() {
+    const d = this.def.dialog;
+    return d[this.dialogIndex % d.length];
+  }
+}
+
+// NPC Definitions
+const NPC_DEFS = {
+  merchant: {
+    name: 'Bà Bán Hàng',
+    dialog: [
+      "Chào nông dân! Hôm nay tôi có nhiều hạt giống tươi ngon nhé!",
+      "Nghe nói địa ngục rất nguy hiểm... cẩn thận đấy!",
+      "Bán cho tôi nông sản rồi mua hạt giống nhé!",
+      "Hoa thiên đường rất quý, bán được giá lắm đó!",
+    ],
+    shop: {
+      buy: [
+        {item: ITEMS.TURNIP_SEED, price: 30, qty: 10},
+        {item: ITEMS.POTATO_SEED, price: 50, qty: 10},
+        {item: ITEMS.CARROT_SEED, price: 70, qty: 10},
+        {item: ITEMS.PUMPKIN_SEED, price: 150, qty: 5},
+        {item: ITEMS.HEALTH_POT, price: 80, qty: 5},
+        {item: ITEMS.STAMINA_POT, price: 60, qty: 5},
+        {item: ITEMS.BREAD, price: 30, qty: 10},
+      ]
+    },
+    draw(ctx, x, y, npc) {
+      ctx.fillStyle = '#C09060'; ctx.fillRect(x+5, y+16, 5, 10); ctx.fillRect(x+13, y+16, 5, 10);
+      ctx.fillStyle = '#8050A0'; ctx.fillRect(x+2, y+8, 18, 14);
+      ctx.fillStyle = '#A060C0'; ctx.fillRect(x+3, y+9, 16, 12);
+      ctx.fillStyle = '#F8E0B0'; ctx.fillRect(x+5, y+1, 12, 10);
+      ctx.fillStyle = '#602020'; ctx.fillRect(x+5, y+1, 12, 4); // Hair
+      ctx.fillStyle = '#D0A020'; ctx.fillRect(x+3, y-1, 16, 4); // Hat
+      ctx.fillStyle = '#606060'; ctx.fillRect(x+7, y+5, 2, 2); ctx.fillRect(x+13, y+5, 2, 2);
+    }
+  },
+  blacksmith: {
+    name: 'Bác Thợ Rèn',
+    dialog: [
+      "Hmm, mang đủ nguyên liệu đến thì tôi rèn vũ khí cho!",
+      "Kiếm địa ngục cần Lõi Quỷ, còn Thánh Kiếm cần Mảnh Thánh.",
+      "Địa ngục hay thiên đường... đều có loot xịn cả!",
+      "Tôi đã rèn cả đời. Không gì đánh bại được lửa lò!",
+    ],
+    shop: {
+      craft: [
+        {name: 'Kiếm Địa Ngục', result: ITEMS.HELL_BLADE, materials: [{item: ITEMS.DEMON_CORE, qty:1},{item: ITEMS.HELL_GEM, qty:5}], price: 500},
+        {name: 'Thánh Kiếm', result: ITEMS.ANGEL_SWORD, materials: [{item: ITEMS.DIVINE_SHARD, qty:1},{item: ITEMS.ANGEL_FEATHER, qty:5}], price: 700},
+        {name: 'Mua Hạt Địa Ngục', result: ITEMS.HELL_SEED, materials: [{item: ITEMS.FIRE_CRYSTAL, qty:2}], price: 200},
+        {name: 'Mua Hạt Thiên Đường', result: ITEMS.ANGEL_SEED, materials: [{item: ITEMS.ICE_CRYSTAL, qty:2}], price: 250},
+      ]
+    },
+    draw(ctx, x, y, npc) {
+      ctx.fillStyle = '#604030'; ctx.fillRect(x+5, y+16, 6, 10); ctx.fillRect(x+12, y+16, 6, 10);
+      ctx.fillStyle = '#505050'; ctx.fillRect(x+2, y+8, 18, 14);
+      ctx.fillStyle = '#707070'; ctx.fillRect(x+3, y+9, 16, 12);
+      ctx.fillStyle = '#E0B080'; ctx.fillRect(x+4, y+1, 14, 10);
+      ctx.fillStyle = '#401010'; ctx.fillRect(x+4, y+1, 14, 5);
+      ctx.fillStyle = '#404040'; ctx.fillRect(x+3, y-2, 16, 4);
+      ctx.fillStyle = '#301010'; ctx.fillRect(x+7, y+5, 3, 2); ctx.fillRect(x+12, y+5, 3, 2);
+      // Hammer
+      ctx.fillStyle = '#808080'; ctx.fillRect(x+18, y+10, 3, 10);
+      ctx.fillStyle = '#C0C0C0'; ctx.fillRect(x+16, y+8, 7, 6);
+    }
+  },
+  innkeeper: {
+    name: 'Chủ Quán Trọ',
+    dialog: [
+      "Chào mừng đến quán trọ! Nghỉ đêm 100 vàng thôi!",
+      "Ngủ một giấc ngon sẽ hồi phục sức khỏe đầy đủ!",
+      "Bước sang ngày mới, cây cối sẽ lớn thêm nhé!",
+      "Đừng phiêu lưu khi đói... hãy ăn thứ gì đó trước!",
+    ],
+    rest: { price: 100 },
+    draw(ctx, x, y, npc) {
+      ctx.fillStyle = '#C09060'; ctx.fillRect(x+5, y+16, 5, 10); ctx.fillRect(x+13, y+16, 5, 10);
+      ctx.fillStyle = '#804020'; ctx.fillRect(x+2, y+8, 18, 14);
+      ctx.fillStyle = '#A05030'; ctx.fillRect(x+3, y+9, 16, 12);
+      ctx.fillStyle = '#F0D0A0'; ctx.fillRect(x+5, y+1, 12, 10);
+      ctx.fillStyle = '#303060'; ctx.fillRect(x+5, y+1, 12, 4);
+      ctx.fillStyle = '#404080'; ctx.fillRect(x+3, y-1, 16, 3);
+      ctx.fillStyle = '#303030'; ctx.fillRect(x+7, y+5, 2, 2); ctx.fillRect(x+13, y+5, 2, 2);
+    }
+  }
+};
+
+// ─── ITEM DROP ───────────────────────────────────────────────
+class ItemDrop extends Entity {
+  constructor(x, y, item, qty = 1) {
+    super(x, y, 16, 16);
+    this.item = item; this.qty = qty;
+    this.bobTimer = Math.random() * Math.PI * 2;
+    this.lifetime = 30000; // 30s
+    this.pickupRange = 28;
+  }
+  update(dt) {
+    this.bobTimer += dt / 400;
+    this.lifetime -= dt;
+    if (this.lifetime <= 0) this.alive = false;
+  }
+  draw(ctx, sx, sy) {
+    const bob = Math.sin(this.bobTimer) * 3;
+    // Glow
+    ctx.fillStyle = 'rgba(255,220,100,0.3)';
+    ctx.beginPath(); ctx.arc(sx+8, sy+8+bob, 12, 0, Math.PI*2); ctx.fill();
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(sx+8, sy+18, 6, 3, 0, 0, Math.PI*2); ctx.fill();
+    // Icon
+    ctx.font = '18px serif'; ctx.textAlign = 'center';
+    ctx.fillText(this.item.icon || '📦', sx+8, sy+12+bob);
+    ctx.textAlign = 'left';
+    if (this.qty > 1) {
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '9px monospace';
+      ctx.fillText('x'+this.qty, sx+12, sy+18+bob);
+    }
+  }
+}
+
+// ─── WORLD ──────────────────────────────────────────────────
+class World {
+  constructor(id, mapData, spawnX, spawnY) {
+    this.id = id;
+    this.tiles = parseMap(mapData);
+    this.height = this.tiles.length;
+    this.width = this.tiles[0]?.length || 0;
+    this.spawnX = spawnX * TILE + TILE/2 - 10;
+    this.spawnY = spawnY * TILE + TILE/2 - 12;
+    this.crops = [];
+    this.entities = []; // monsters, npcs, drops
+    this.portals = []; // {tx, ty, targetWorld, targetX, targetY}
+    this.particles = [];
+    // Tile variant map (for flower positions etc)
+    this.variantMap = {};
+    for(let y=0;y<this.height;y++) for(let x=0;x<this.width;x++) {
+      if (this.tiles[y][x]===T.GRASS_F) this.variantMap[y+'_'+x] = Math.floor(Math.random()*3);
+    }
+  }
+  getTile(tx, ty) {
+    if (tx < 0 || ty < 0 || ty >= this.height || tx >= this.width) return T.VOID;
+    return this.tiles[ty][tx];
+  }
+  setTile(tx, ty, type) {
+    if (tx < 0 || ty < 0 || ty >= this.height || tx >= this.width) return;
+    this.tiles[ty][tx] = type;
+  }
+  getCropAt(tx, ty) { return this.crops.find(c => c.tx===tx && c.ty===ty); }
+  addEntity(e) { this.entities.push(e); }
+  addDrop(x, y, item, qty=1) {
+    this.entities.push(new ItemDrop(x-8, y-8, item, qty));
+  }
+  spawnParticle(x, y, color, text, lifespan=1500) {
+    this.particles.push({x, y, vy:-30, color, text, life:lifespan, maxLife:lifespan});
+  }
+  update(dt, player) {
+    // Update entities
+    for (let e of this.entities) {
+      if (!e.alive) continue;
+      if (e instanceof Monster) e.update(dt, player, this);
+      else if (e instanceof NPC) e.update(dt);
+      else if (e instanceof ItemDrop) {
+        e.update(dt);
+        const dx = player.cx - (e.x+8), dy = player.cy - (e.y+8);
+        if (Math.sqrt(dx*dx+dy*dy) < e.pickupRange) {
+          if (player.addItem(e.item, e.qty)) {
+            e.alive = false;
+            SFX.coin();
+            this.spawnParticle(e.x, e.y-10, '#FFD700', '+'+e.item.name);
+          }
+        }
+      }
+    }
+    this.entities = this.entities.filter(e => e.alive);
+
+    // Update particles
+    for (let p of this.particles) { p.y += p.vy * (dt/1000); p.life -= dt; }
+    this.particles = this.particles.filter(p => p.life > 0);
+  }
+  render(ctx, camX, camY) {
+    const startX = Math.max(0, Math.floor(camX/TILE));
+    const startY = Math.max(0, Math.floor(camY/TILE));
+    const endX = Math.min(this.width, startX + Math.ceil(W/TILE) + 2);
+    const endY = Math.min(this.height, startY + Math.ceil(H/TILE) + 2);
+
+    for (let ty = startY; ty < endY; ty++) {
+      for (let tx = startX; tx < endX; tx++) {
+        const tile = this.tiles[ty][tx];
+        const sx = tx * TILE - camX, sy = ty * TILE - camY;
+        const variant = this.variantMap[ty+'_'+tx] || 0;
+        // Use cached tile
+        const tileImg = getTile(tile, variant);
+        // For animated tiles, redraw each frame
+        if (tile === T.WATER || tile === T.LAVA || tile === T.HELL_CRYSTAL || tile === T.DIVINE_CRYSTAL ||
+            tile === T.PORTAL_HELL || tile === T.CAVE_ENTRANCE || tile === T.PORTAL_HEAVEN || tile === T.HEAVEN_GATE) {
+          const oc = document.createElement('canvas'); oc.width = oc.height = TILE;
+          const oc2 = oc.getContext('2d'); drawTile(oc2, tile, variant);
+          ctx.drawImage(oc, sx, sy);
+        } else {
+          ctx.drawImage(tileImg, sx, sy);
+        }
+      }
+    }
+    // Draw crops
+    for (let crop of this.crops) {
+      const sx = crop.tx * TILE - camX, sy = crop.ty * TILE - camY;
+      if (sx > -TILE && sx < W+TILE && sy > -TILE && sy < H+TILE) {
+        crop.draw(ctx, sx, sy);
+      }
+    }
+    // Draw entities
+    const sortedE = [...this.entities].sort((a,b) => (a.y+a.h)-(b.y+b.h));
+    for (let e of sortedE) {
+      const sx = e.x - camX, sy = e.y - camY;
+      if (sx > -64 && sx < W+64 && sy > -64 && sy < H+64) {
+        e.draw(ctx, sx, sy);
+      }
+    }
+    // Draw particles
+    for (let p of this.particles) {
+      const alpha = p.life / p.maxLife;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color; ctx.font = 'bold 13px Courier New';
+      ctx.fillText(p.text || '', p.x - camX, p.y - camY);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+// ─── WORLD BUILDER ──────────────────────────────────────────
+function buildFarmWorld() {
+  const w = new World('farm', FARM_MAP_DATA, 5, 6);
+  // Portals
+  w.portals.push({tx:13, ty:21, targetWorld:'village', targetX:29, targetY:12});
+  w.portals.push({tx:13, ty:22, targetWorld:'village', targetX:29, targetY:12});
+  w.portals.push({tx:25, ty:0, targetWorld:'heaven1', targetX:14, targetY:20});
+  w.portals.push({tx:25, ty:1, targetWorld:'heaven1', targetX:14, targetY:20});
+  // Hell cave at row 21, col 13
+  w.portals.push({tx:13, ty:21, targetWorld:'hell1', targetX:14, targetY:1, condition:'cave'});
+  return w;
+}
+
+function buildVillageWorld() {
+  const w = new World('village', VILLAGE_MAP_DATA, 28, 12);
+  w.portals.push({tx:28, ty:12, targetWorld:'farm', targetX:12, targetY:16});
+  w.portals.push({tx:28, ty:13, targetWorld:'farm', targetX:12, targetY:16});
+
+  // Merchant NPC
+  const merch = new NPC(4*TILE+6, 5*TILE, NPC_DEFS.merchant);
+  w.addEntity(merch);
+
+  // Blacksmith
+  const smith = new NPC(4*TILE+6, 14*TILE, NPC_DEFS.blacksmith);
+  w.addEntity(smith);
+
+  // Innkeeper
+  const inn = new NPC(12*TILE+6, 5*TILE, NPC_DEFS.innkeeper);
+  w.addEntity(inn);
+
+  return w;
+}
+
+function buildHell1() {
+  const w = new World('hell1', HELL1_DATA, 14, 2);
+  w.portals.push({tx:0, ty:0, targetWorld:'farm', targetX:12, targetY:21, rect:{x:1*TILE,y:1*TILE,w:26*TILE,h:1*TILE}});
+  w.portals.push({tx:18, ty:4, targetWorld:'hell2', targetX:14, targetY:1}); // stairs at [4] row
+  w.portals.push({tx:18, ty:5, targetWorld:'hell2', targetX:14, targetY:1});
+  // Monsters
+  for(let i=0;i<8;i++) {
+    w.addEntity(new Monster((4+i*3)*TILE, (5+Math.floor(i/3)*4)*TILE, MONSTER_DEFS.imp));
+  }
+  for(let i=0;i<3;i++) {
+    w.addEntity(new Monster((8+i*5)*TILE, 13*TILE, MONSTER_DEFS.lava_slime));
+  }
+  return w;
+}
+
+function buildHell2() {
+  const w = new World('hell2', HELL2_DATA, 14, 2);
+  w.portals.push({tx:0, ty:0, targetWorld:'hell1', targetX:18, targetY:4, rect:{x:1*TILE,y:1*TILE,w:26*TILE,h:1*TILE}});
+  w.portals.push({tx:18, ty:5, targetWorld:'hell3', targetX:14, targetY:1});
+  for(let i=0;i<6;i++) w.addEntity(new Monster((4+i*4)*TILE, (4+i*2)*TILE, MONSTER_DEFS.imp));
+  for(let i=0;i<4;i++) w.addEntity(new Monster((6+i*5)*TILE, 12*TILE, MONSTER_DEFS.lava_slime));
+  for(let i=0;i<2;i++) w.addEntity(new Monster((8+i*10)*TILE, 8*TILE, MONSTER_DEFS.demon_knight));
+  return w;
+}
+
+function buildHell3() {
+  const w = new World('hell3', HELL3_DATA, 14, 2);
+  w.portals.push({tx:0, ty:0, targetWorld:'hell2', targetX:18, targetY:5, rect:{x:1*TILE,y:1*TILE,w:26*TILE,h:1*TILE}});
+  for(let i=0;i<4;i++) w.addEntity(new Monster((4+i*5)*TILE, (4+i)*TILE, MONSTER_DEFS.demon_knight));
+  // Boss
+  const boss = new Monster(12*TILE, 10*TILE, MONSTER_DEFS.devil_lord);
+  w.addEntity(boss);
+  return w;
+}
+
+function buildHeaven1() {
+  const w = new World('heaven1', HEAVEN1_DATA, 14, 20);
+  w.portals.push({tx:0, ty:0, targetWorld:'farm', targetX:25, targetY:2, rect:{x:1*TILE,y:20*TILE,w:26*TILE,h:2*TILE}});
+  w.portals.push({tx:13, ty:5, targetWorld:'heaven2', targetX:14, targetY:1});
+  w.portals.push({tx:14, ty:5, targetWorld:'heaven2', targetX:14, targetY:1});
+  for(let i=0;i<6;i++) w.addEntity(new Monster((4+i*3)*TILE, (2+i*2)*TILE, MONSTER_DEFS.fallen_angel));
+  return w;
+}
+
+function buildHeaven2() {
+  const w = new World('heaven2', HEAVEN2_DATA, 14, 2);
+  w.portals.push({tx:0, ty:0, targetWorld:'heaven1', targetX:13, targetY:5, rect:{x:1*TILE,y:1*TILE,w:26*TILE,h:1*TILE}});
+  w.portals.push({tx:13, ty:5, targetWorld:'heaven3', targetX:14, targetY:1});
+  w.portals.push({tx:14, ty:5, targetWorld:'heaven3', targetX:14, targetY:1});
+  for(let i=0;i<4;i++) w.addEntity(new Monster((4+i*5)*TILE, (3+i*3)*TILE, MONSTER_DEFS.fallen_angel));
+  for(let i=0;i<3;i++) w.addEntity(new Monster((6+i*6)*TILE, 10*TILE, MONSTER_DEFS.guardian_seraph));
+  return w;
+}
+
+function buildHeaven3() {
+  const w = new World('heaven3', HEAVEN3_DATA, 14, 2);
+  w.portals.push({tx:0, ty:0, targetWorld:'heaven2', targetX:13, targetY:5, rect:{x:1*TILE,y:1*TILE,w:26*TILE,h:1*TILE}});
+  for(let i=0;i<4;i++) w.addEntity(new Monster((4+i*5)*TILE, (3+i*2)*TILE, MONSTER_DEFS.guardian_seraph));
+  // Boss
+  const boss = new Monster(10*TILE, 8*TILE, MONSTER_DEFS.archangel);
+  w.addEntity(boss);
+  return w;
+}
+
+// ─── GAME STATE ──────────────────────────────────────────────
+const GAME_SCENE = {TITLE:0, PLAYING:1, INVENTORY:2, DIALOG:3, SHOP:4, CRAFT:5, SLEEP:6, GAMEOVER:7, WIN:8};
+
+const G = {
+  scene: GAME_SCENE.TITLE,
+  worlds: {},
+  currentWorld: null,
+  player: null,
+  camera: {x:0, y:0},
+  // Time
+  day: 1,
+  timeOfDay: 360, // minutes since midnight. Start at 6am=360
+  timeSpeed: 1/40, // game minutes per ms
+  // UI state
+  activeDialog: null,
+  activeShop: null,
+  activeCraft: null,
+  activeNPC: null,
+  dialogChoice: null,
+  // Notifications
+  notifications: [],
+  // Stats
+  cropsHarvested: 0,
+  monstersKilled: 0,
+  daysSurvived: 0,
+  // Transition
+  transitioning: false,
+  transitionAlpha: 0,
+  transitionTarget: null,
+  lastTime: 0,
+  bossDefeated: {hell:false, heaven:false},
+};
+
+function init() {
+  G.worlds.farm = buildFarmWorld();
+  G.worlds.village = buildVillageWorld();
+  G.worlds.hell1 = buildHell1();
+  G.worlds.hell2 = buildHell2();
+  G.worlds.hell3 = buildHell3();
+  G.worlds.heaven1 = buildHeaven1();
+  G.worlds.heaven2 = buildHeaven2();
+  G.worlds.heaven3 = buildHeaven3();
+  G.currentWorld = G.worlds.farm;
+  G.player = new Player(G.currentWorld.spawnX, G.currentWorld.spawnY);
+  G.scene = GAME_SCENE.PLAYING;
+}
+
+function notify(msg, color='#E8D8A8') {
+  const div = document.createElement('div');
+  div.className = 'notification';
+  div.style.color = color;
+  div.textContent = msg;
+  document.getElementById('ui').appendChild(div);
+  setTimeout(() => div.remove(), 3000);
+}
+
+function changeWorld(targetWorldId, tx, ty) {
+  G.transitioning = true;
+  G.transitionAlpha = 0;
+  G.transitionTarget = {worldId: targetWorldId, tx, ty};
+}
+
+function doWorldChange() {
+  const t = G.transitionTarget;
+  G.currentWorld = G.worlds[t.worldId];
+  G.player.x = t.tx * TILE - G.player.w/2;
+  G.player.y = t.ty * TILE - G.player.h/2;
+  SFX.portal();
+}
+
+function useSelectedTool(player, world) {
+  const slot = player.selectedItem;
+  if (!slot) return;
+  const item = slot.item;
+
+  // Attack (weapon or fists)
+  if (item.type === 'weapon' || item.type === 'tool') {
+    const atk = item.type==='weapon' ? item.atk : (item.toolType==='pick'?8:item.toolType==='axe'?6:3);
+    const range = TILE * 1.8;
+
+    // Hoe: till soil
+    if (item.toolType === 'hoe') {
+      const tx = player.tx + (player.dir===1?1:player.dir===3?-1:0);
+      const ty = player.ty + (player.dir===2?1:player.dir===0?-1:0);
+      const tile = world.getTile(tx, ty);
+      if (FARMABLE.has(tile) && !world.getCropAt(tx, ty)) {
+        world.setTile(tx, ty, T.TILLED);
+        player.stamina = Math.max(0, player.stamina - 5);
+        SFX.till();
+        delete tileCache[T.TILLED+'_0'];
+        world.spawnParticle(tx*TILE+8, ty*TILE, P.dirtL, 'Đất cày!');
+      }
+      return;
+    }
+    // Watering can: water tilled soil
+    if (item.toolType === 'water') {
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+        const tx = player.tx+dx, ty2 = player.ty+dy;
+        if (world.getTile(tx, ty2) === T.TILLED) {
+          world.setTile(tx, ty2, T.WATERED);
+          const crop = world.getCropAt(tx, ty2);
+          if (crop) crop.watered = true;
+          delete tileCache[T.WATERED+'_0'];
+        }
+      }
+      player.stamina = Math.max(0, player.stamina - 3);
+      SFX.water();
+      world.spawnParticle(player.cx, player.cy-20, P.waterL, '💧 Tưới nước!');
+      return;
+    }
+    // Axe/Pickaxe: destroy rocks/trees nearby
+    if (item.toolType === 'axe' || item.toolType === 'pick') {
+      const tx = player.tx + (player.dir===1?1:player.dir===3?-1:0);
+      const ty = player.ty + (player.dir===2?1:player.dir===0?-1:0);
+      const tile = world.getTile(tx, ty);
+      if ((item.toolType==='axe' && (tile===T.TREE||tile===T.TREE2)) ||
+          (item.toolType==='pick' && (tile===T.ROCK||tile===T.ROCK2))) {
+        world.setTile(tx, ty, T.GRASS);
+        const drop = item.toolType==='axe' ? ITEMS.WOOD : ITEMS.STONE;
+        world.addDrop(tx*TILE+8, ty*TILE+8, drop, 2+Math.floor(Math.random()*3));
+        player.stamina = Math.max(0, player.stamina - 8);
+        SFX.till();
+        world.spawnParticle(tx*TILE, ty*TILE, '#D4A040', item.toolType==='axe'?'🪵 Gỗ!':'🪨 Đá!');
+        delete tileCache[tile+'_0'];
+      }
+      return;
+    }
+
+    // Weapon attack
+    player.isAttacking = true;
+    player.attackTimer = player.attackCooldown;
+    player.attackAngle = player.dir === 1 ? 0.3 : player.dir === 3 ? -2.5 : player.dir === 0 ? -1.2 : 1.2;
+    player.stamina = Math.max(0, player.stamina - 4);
+    SFX.hit();
+
+    // Hit monsters in range
+    for (let e of world.entities) {
+      if (!(e instanceof Monster) || !e.alive) continue;
+      const dx = e.cx - player.cx, dy = e.cy - player.cy;
+      if (Math.sqrt(dx*dx+dy*dy) < range) {
+        // Check direction
+        const atkX = player.dir===1?1:player.dir===3?-1:0;
+        const atkY = player.dir===2?1:player.dir===0?-1:0;
+        const dot = dx*atkX + dy*atkY;
+        if (dot > 0 || range < TILE*1.5) {
+          const dmg = player.atk + Math.floor(Math.random()*5);
+          const actual = e.takeDamage(dmg);
+          world.spawnParticle(e.cx, e.cy-10, '#FF8080', '-'+actual);
+          if (!e.alive) {
+            // Drops
+            for (let drop of e.drops) {
+              if (Math.random() < drop.chance) world.addDrop(e.cx, e.cy, drop.item, drop.qty);
+            }
+            if (e.goldReward > 0) {
+              player.gold += e.goldReward;
+              world.spawnParticle(e.cx, e.cy-20, '#FFD700', '+'+e.goldReward+'G');
+            }
+            const didLevelUp = player.gainXP(e.xpReward);
+            world.spawnParticle(e.cx-10, e.cy-30, '#80C8FF', '+'+e.xpReward+'XP');
+            if (didLevelUp) notify('🌟 LEVEL UP! Cấp độ '+player.level+'!', '#FFD700');
+            G.monstersKilled++;
+            // Boss tracking
+            if (e.def === MONSTER_DEFS.devil_lord) { G.bossDefeated.hell = true; notify('🔥 QUỶ VƯƠNG ĐÃ BỊ TIÊU DIỆT! Bạn thật dũng cảm!', '#FF8040'); }
+            if (e.def === MONSTER_DEFS.archangel) { G.bossDefeated.heaven = true; notify('✨ TỔNG THIÊN THẦN ĐÃ BỊ ĐÁNH BẠI!', '#80D0FF'); }
+          }
+        }
+      }
+    }
+  } else if (item.type === 'seed') {
+    // Plant seed
+    const tx = player.tx + (player.dir===1?1:player.dir===3?-1:0);
+    const ty = player.ty + (player.dir===2?1:player.dir===0?-1:0);
+    const tile = world.getTile(tx, ty);
+    if (TILLEDSET.has(tile) && !world.getCropAt(tx, ty)) {
+      // Hell/angel seeds can be planted anywhere tilled
+      world.crops.push(new Crop(tx, ty, item));
+      player.removeItem(item.id, 1);
+      SFX.till();
+      world.spawnParticle(tx*TILE, ty*TILE, '#A0C840', '🌱 Gieo hạt!');
+    } else {
+      notify('Cần đất đã cày để gieo hạt!', '#E08040');
+    }
+  } else if (item.type === 'consumable') {
+    if (item.healHp) player.hp = Math.min(player.maxHp, player.hp + item.healHp);
+    if (item.healSt) player.stamina = Math.min(player.maxStamina, player.stamina + item.healSt);
+    player.removeItem(item.id, 1);
+    SFX.harvest();
+    notify(`Dùng ${item.name}: +${item.healHp||0}HP +${item.healSt||0}ST`, '#80C840');
+  }
+}
+
+function interactWithWorld(player, world) {
+  // Check nearby tiles and entities
+  const range = TILE * 1.5;
+
+  // Check harvest
+  for (let crop of world.crops) {
+    const cx = crop.tx*TILE+TILE/2, cy = crop.ty*TILE+TILE/2;
+    const dx = cx-player.cx, dy = cy-player.cy;
+    if (Math.sqrt(dx*dx+dy*dy) < range && crop.ready) {
+      const cropItem = ITEM_BY_ID[crop.cropId];
+      if (cropItem) {
+        player.addItem(cropItem, 1 + Math.floor(Math.random()*2));
+        world.setTile(crop.tx, crop.ty, T.TILLED);
+        world.crops = world.crops.filter(c => c !== crop);
+        SFX.harvest();
+        G.cropsHarvested++;
+        notify('🌾 Thu hoạch ' + cropItem.name + '!', '#A0C840');
+        world.spawnParticle(cx-10, cy-20, '#D4A040', cropItem.icon);
+        return;
+      }
+    }
+  }
+
+  // Check NPCs
+  for (let e of world.entities) {
+    if (!(e instanceof NPC)) continue;
+    const dx = e.cx - player.cx, dy = e.cy - player.cy;
+    if (Math.sqrt(dx*dx+dy*dy) < range + 8) {
+      G.scene = GAME_SCENE.DIALOG;
+      G.activeNPC = e;
+      G.activeDialog = { npc: e, lines: [e.getDialog()], index: 0 };
+      e.dialogIndex++;
+      return;
+    }
+  }
+
+  // Check shipping box
+  const stx = player.tx, sty = player.ty;
+  for (let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+    if (world.getTile(stx+dx, sty+dy) === T.SHIPPING_BOX) {
+      // Sell all crops
+      let earned = 0;
+      const toRemove = [];
+      for (let slot of player.inventory) {
+        if (slot.item.type === 'crop' || slot.item.type === 'material') {
+          earned += slot.item.sellValue * slot.qty;
+          toRemove.push(slot.item.id);
+        }
+      }
+      toRemove.forEach(id => { while(player.hasItem(id)) player.removeItem(id); });
+      if (earned > 0) {
+        player.gold += earned;
+        SFX.coin();
+        notify('📦 Gửi hàng: +' + earned + ' vàng!', '#FFD700');
+        world.spawnParticle(player.cx, player.cy-20, '#FFD700', '+'+earned+'G');
+      } else {
+        notify('Không có nông sản để gửi!', '#E08040');
+      }
+      return;
+    }
+  }
+
+  // Check bed (sleep)
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+    if (world.getTile(stx+dx, sty+dy) === T.BED) {
+      advanceDay();
+      return;
+    }
+  }
+}
+
+function advanceDay() {
+  G.day++;
+  G.timeOfDay = 360; // 6am
+  G.daysSurvived++;
+  // Grow crops
+  for (let wid in G.worlds) {
+    for (let crop of G.worlds[wid].crops) crop.advanceDay();
+  }
+  // Restore HP/Stamina
+  G.player.hp = G.player.maxHp;
+  G.player.stamina = G.player.maxStamina;
+  SFX.newDay();
+  notify(`☀️ Ngày ${G.day} bắt đầu! HP và Stamina đã hồi phục.`, '#FFD700');
+  G.scene = GAME_SCENE.PLAYING;
+}
+
+function getTimeStr() {
+  const h = Math.floor(G.timeOfDay / 60) % 24;
+  const m = Math.floor(G.timeOfDay % 60);
+  return `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}`;
+}
+
+// ─── HUD RENDERING ───────────────────────────────────────────
+function renderHUD(ctx, player) {
+  // Top-left stats
+  const p = player;
+  const x = 8, y = 8;
+
+  // Background panel
+  ctx.fillStyle = P.uiBg; ctx.fillRect(x-4, y-4, 180, 90);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth = 1; ctx.strokeRect(x-4, y-4, 180, 90);
+
+  // HP bar
+  ctx.fillStyle = '#600'; ctx.fillRect(x, y, 120, 12);
+  ctx.fillStyle = P.healthRed; ctx.fillRect(x, y, Math.floor(120*(p.hp/p.maxHp)), 12);
+  ctx.fillStyle = P.uiText; ctx.font = '10px Courier New';
+  ctx.fillText(`❤️ ${p.hp}/${p.maxHp}`, x+4, y+10);
+
+  // Stamina bar
+  ctx.fillStyle = '#444010'; ctx.fillRect(x, y+16, 120, 12);
+  ctx.fillStyle = P.staminaYellow; ctx.fillRect(x, y+16, Math.floor(120*(p.stamina/p.maxStamina)), 12);
+  ctx.fillText(`⚡ ${Math.floor(p.stamina)}/${p.maxStamina}`, x+4, y+26);
+
+  // XP bar
+  ctx.fillStyle = '#101840'; ctx.fillRect(x, y+32, 120, 8);
+  ctx.fillStyle = P.expBlue; ctx.fillRect(x, y+32, Math.floor(120*(p.xp/p.xpNext)), 8);
+  ctx.fillText(`LV.${p.level} XP:${p.xp}/${p.xpNext}`, x+4, y+40);
+
+  // Gold & Day
+  ctx.fillStyle = '#FFD700'; ctx.font = 'bold 12px Courier New';
+  ctx.fillText(`💰 ${p.gold}G`, x, y+56);
+  ctx.fillStyle = P.uiText; ctx.font = '11px Courier New';
+  ctx.fillText(`📅 Ngày ${G.day}  ⏰ ${getTimeStr()}`, x, y+70);
+
+  // World indicator
+  const worldNames = {farm:'🌾 Nông Trại', village:'🏘️ Làng', hell1:'🔥 Địa Ngục T.1', hell2:'🔥 Địa Ngục T.2', hell3:'🔥 Địa Ngục T.3', heaven1:'☁️ Thiên Đường T.1', heaven2:'☁️ Thiên Đường T.2', heaven3:'☁️ Thiên Đường T.3'};
+  const wn = worldNames[G.currentWorld.id] || G.currentWorld.id;
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(W/2-80, 4, 160, 20);
+  ctx.fillStyle = P.uiAccent; ctx.font = 'bold 11px Courier New'; ctx.textAlign='center';
+  ctx.fillText(wn, W/2, 18); ctx.textAlign='left';
+
+  // Hotbar (bottom)
+  renderHotbar(ctx, player);
+}
+
+function renderHotbar(ctx, player) {
+  const slots = 8;
+  const sw = 44, sh = 44, pad = 4;
+  const totalW = slots * (sw + pad) - pad;
+  const hx = (W - totalW) / 2, hy = H - sh - 10;
+
+  ctx.fillStyle = 'rgba(10,8,4,0.88)';
+  ctx.fillRect(hx-6, hy-6, totalW+12, sh+12);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth=1; ctx.strokeRect(hx-6, hy-6, totalW+12, sh+12);
+
+  for (let i=0; i<slots; i++) {
+    const sx = hx + i*(sw+pad), sy = hy;
+    const isSelected = i === player.selectedSlot;
+    ctx.fillStyle = isSelected ? 'rgba(212,160,64,0.3)' : 'rgba(40,30,20,0.6)';
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.strokeStyle = isSelected ? P.uiAccent : '#4A3A2A'; ctx.lineWidth = isSelected?2:1;
+    ctx.strokeRect(sx, sy, sw, sh);
+    if (i < player.inventory.length) {
+      const slot = player.inventory[i];
+      ctx.font = '22px serif'; ctx.textAlign='center';
+      ctx.fillText(slot.item.icon || '?', sx+sw/2, sy+28);
+      if (slot.qty > 1) {
+        ctx.fillStyle = '#FFFFFF'; ctx.font = '10px Courier New'; ctx.textAlign='right';
+        ctx.fillText(slot.qty, sx+sw-3, sy+sh-3);
+      }
+    }
+    // Slot number
+    ctx.fillStyle = P.uiDim; ctx.font = '9px Courier New'; ctx.textAlign='left';
+    ctx.fillText(i+1, sx+3, sy+11);
+  }
+  ctx.textAlign='left';
+
+  // Selected item name
+  const sel = player.selectedItem;
+  if (sel) {
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    const nw = sel.item.name.length*8+20;
+    ctx.fillRect(W/2-nw/2, hy-28, nw, 18);
+    ctx.fillStyle = P.uiText; ctx.font = '12px Courier New'; ctx.textAlign='center';
+    ctx.fillText(sel.item.name, W/2, hy-14);
+    ctx.textAlign='left';
+  }
+}
+
+function renderInventory(ctx, player) {
+  const pw = 560, ph = 420;
+  const px = (W-pw)/2, py = (H-ph)/2;
+
+  ctx.fillStyle = 'rgba(8,6,3,0.97)'; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth=2; ctx.strokeRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiAccent; ctx.strokeRect(px+2, py+2, pw-4, ph-4);
+
+  // Title
+  ctx.fillStyle = P.uiAccent; ctx.font = 'bold 16px Courier New'; ctx.textAlign='center';
+  ctx.fillText('══ TÚI ĐỒ ══', W/2, py+26); ctx.textAlign='left';
+
+  // Stats panel
+  ctx.fillStyle = P.uiDim; ctx.font = '11px Courier New';
+  ctx.fillText(`Cấp: ${player.level}  ATK: ${player.atk}  DEF: ${player.def}  SPD: ${player.speed.toFixed(1)}`, px+14, py+46);
+  ctx.fillText(`HP: ${player.hp}/${player.maxHp}   ST: ${Math.floor(player.stamina)}/${player.maxStamina}   💰 ${player.gold}G`, px+14, py+62);
+
+  // Grid
+  const cols = 6, rows = 4, sw = 70, sh = 60, gx = px+14, gy = py+76;
+  for (let row=0; row<rows; row++) {
+    for (let col=0; col<cols; col++) {
+      const idx = row*cols+col;
+      const sx = gx+col*(sw+4), sy = gy+row*(sh+4);
+      const isSelected = idx === player.selectedSlot;
+      ctx.fillStyle = isSelected?'rgba(212,160,64,0.25)':'rgba(30,22,12,0.8)';
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.strokeStyle = isSelected?P.uiAccent:'#3A2A1A'; ctx.lineWidth=1;
+      ctx.strokeRect(sx, sy, sw, sh);
+      if (idx < player.inventory.length) {
+        const slot = player.inventory[idx];
+        ctx.font='24px serif'; ctx.textAlign='center';
+        ctx.fillText(slot.item.icon||'?', sx+sw/2, sy+32);
+        ctx.fillStyle=P.uiText; ctx.font='9px Courier New'; ctx.textAlign='center';
+        ctx.fillText(slot.item.name.slice(0,8), sx+sw/2, sy+sh-6);
+        if (slot.qty>1) { ctx.fillStyle='#FFD700'; ctx.fillText('x'+slot.qty, sx+sw/2, sy+sh-16); }
+      }
+    }
+  }
+  ctx.textAlign='left';
+
+  // Item detail
+  const sel = player.selectedItem;
+  if (sel) {
+    const dx = px+pw-170, dy = py+80;
+    ctx.fillStyle='rgba(20,15,8,0.9)'; ctx.fillRect(dx-10, dy-10, 160, 200);
+    ctx.strokeStyle=P.uiBorder; ctx.strokeRect(dx-10, dy-10, 160, 200);
+    ctx.fillStyle=P.uiAccent; ctx.font='bold 12px Courier New';
+    ctx.fillText(sel.item.name, dx, dy+10);
+    ctx.fillStyle=P.uiText; ctx.font='11px Courier New';
+    ctx.fillText('Loại: '+sel.item.type, dx, dy+30);
+    ctx.fillText('Số lượng: '+sel.qty, dx, dy+48);
+    if (sel.item.sellValue) ctx.fillText('Giá: '+sel.item.sellValue+'G', dx, dy+66);
+    if (sel.item.atk) ctx.fillText('ATK: +'+sel.item.atk, dx, dy+84);
+    if (sel.item.desc) { ctx.fillStyle=P.uiDim; ctx.font='10px Courier New'; ctx.fillText(sel.item.desc, dx, dy+104); }
+    if (sel.item.type==='consumable') {
+      ctx.fillStyle='#80C840'; ctx.font='10px Courier New';
+      ctx.fillText('[E] Sử dụng', dx, dy+130);
+    }
+  }
+
+  ctx.fillStyle=P.uiDim; ctx.font='10px Courier New';
+  ctx.fillText('[I/ESC] Đóng   [1-8] Chọn ô   [E] Dùng đồ', px+14, py+ph-14);
+}
+
+function renderDialog(ctx) {
+  const d = G.activeDialog; if (!d) return;
+  const pw = 520, ph = 120, px = (W-pw)/2, py = H-ph-20;
+  ctx.fillStyle = P.uiBg; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth=2; ctx.strokeRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiAccent; ctx.strokeRect(px+2, py+2, pw-4, ph-4);
+  ctx.fillStyle = P.uiAccent; ctx.font='bold 12px Courier New';
+  ctx.fillText('💬 ' + (d.npc?.name||''), px+12, py+22);
+  ctx.fillStyle = P.uiText; ctx.font='13px Courier New';
+  // Word wrap
+  const words = d.lines[0].split(' ');
+  let line = '', lineY = py+44, lineH = 18;
+  for (let w of words) {
+    const test = line + w + ' ';
+    if (ctx.measureText(test).width > pw-30) { ctx.fillText(line, px+12, lineY); line = w+' '; lineY += lineH; }
+    else line = test;
+  }
+  ctx.fillText(line, px+12, lineY);
+  // Show shop/rest option
+  const npc = d.npc;
+  if (npc?.def?.shop) { ctx.fillStyle='#80C840'; ctx.font='11px Courier New'; ctx.fillText('[F] Mở cửa hàng', px+12, py+ph-14); }
+  if (npc?.def?.rest) { ctx.fillStyle='#80A0C8'; ctx.font='11px Courier New'; ctx.fillText(`[F] Nghỉ đêm (${npc.def.rest.price}G)`, px+12, py+ph-14); }
+  ctx.fillStyle=P.uiDim; ctx.font='11px Courier New'; ctx.textAlign='right';
+  ctx.fillText('[E/ESC] Tiếp tục', px+pw-12, py+ph-14); ctx.textAlign='left';
+}
+
+function renderShop(ctx, player) {
+  const s = G.activeShop; if (!s) return;
+  const pw = 500, ph = 380, px = (W-pw)/2, py = (H-ph)/2;
+  ctx.fillStyle = P.uiBg; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth=2; ctx.strokeRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiAccent; ctx.strokeRect(px+2, py+2, pw-4, ph-4);
+  ctx.fillStyle = P.uiAccent; ctx.font='bold 14px Courier New'; ctx.textAlign='center';
+  ctx.fillText('🛒 CỬA HÀNG', W/2, py+24); ctx.textAlign='left';
+  ctx.fillStyle = '#FFD700'; ctx.font='12px Courier New';
+  ctx.fillText(`Túi tiền: ${player.gold}G`, px+14, py+44);
+
+  s.buy.forEach((sItem, i) => {
+    const ix = px+14, iy = py+64+i*40;
+    const owned = player.countItem(sItem.item.id);
+    const canAfford = player.gold >= sItem.price;
+    ctx.fillStyle = i===s.cursor?'rgba(212,160,64,0.2)':'rgba(30,22,12,0.6)';
+    ctx.fillRect(ix-4, iy-4, pw-24, 34);
+    if (i===s.cursor) { ctx.strokeStyle=P.uiAccent; ctx.lineWidth=1; ctx.strokeRect(ix-4, iy-4, pw-24, 34); }
+    ctx.font='20px serif'; ctx.fillText(sItem.item.icon||'', ix+4, iy+22);
+    ctx.fillStyle=canAfford?P.uiText:'#806050'; ctx.font='12px Courier New';
+    ctx.fillText(`${sItem.item.name}  x${sItem.qty}`, ix+32, iy+10);
+    ctx.fillStyle=canAfford?'#FFD700':'#806050';
+    ctx.fillText(`${sItem.price}G`, ix+32, iy+26);
+    ctx.fillStyle=P.uiDim; ctx.font='10px Courier New';
+    ctx.fillText(`(có: ${owned})`, ix+pw-100, iy+18);
+  });
+  ctx.fillStyle=P.uiDim; ctx.font='10px Courier New';
+  ctx.fillText('[W/S] ↑↓   [E] Mua   [ESC] Đóng', px+14, py+ph-14);
+}
+
+function renderCraft(ctx, player) {
+  const s = G.activeCraft; if (!s) return;
+  const pw = 500, ph = 380, px = (W-pw)/2, py = (H-ph)/2;
+  ctx.fillStyle = P.uiBg; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiBorder; ctx.lineWidth=2; ctx.strokeRect(px, py, pw, ph);
+  ctx.strokeStyle = P.uiAccent; ctx.strokeRect(px+2, py+2, pw-4, ph-4);
+  ctx.fillStyle = P.uiAccent; ctx.font='bold 14px Courier New'; ctx.textAlign='center';
+  ctx.fillText('⚒️ LÒ RÈN', W/2, py+24); ctx.textAlign='left';
+  ctx.fillStyle='#FFD700'; ctx.font='12px Courier New';
+  ctx.fillText(`Túi tiền: ${player.gold}G`, px+14, py+44);
+
+  s.craft.forEach((recipe, i) => {
+    const ix = px+14, iy = py+64+i*72;
+    const canCraft = recipe.materials.every(m => player.countItem(m.item.id) >= m.qty) && player.gold >= recipe.price;
+    ctx.fillStyle = i===s.cursor?(canCraft?'rgba(100,200,64,0.15)':'rgba(200,60,40,0.1)'):'rgba(30,22,12,0.6)';
+    ctx.fillRect(ix-4, iy-4, pw-24, 66);
+    if (i===s.cursor) { ctx.strokeStyle=canCraft?'#60A840':P.uiBorder; ctx.lineWidth=1; ctx.strokeRect(ix-4, iy-4, pw-24, 66); }
+    ctx.fillStyle=canCraft?P.uiText:'#806050'; ctx.font='bold 12px Courier New';
+    ctx.fillText(`${recipe.result.icon||''} ${recipe.name}`, ix+4, iy+16);
+    ctx.fillStyle='#FFD700'; ctx.font='11px Courier New';
+    ctx.fillText(`Chi phí: ${recipe.price}G`, ix+4, iy+32);
+    ctx.fillStyle=P.uiDim; ctx.font='10px Courier New';
+    const mats = recipe.materials.map(m => `${m.item.icon}${m.item.name} x${m.qty}(có:${player.countItem(m.item.id)})`).join('  ');
+    ctx.fillText(mats, ix+4, iy+48);
+    if (!canCraft && i===s.cursor) { ctx.fillStyle='#E04040'; ctx.fillText('Không đủ nguyên liệu!', ix+4, iy+62); }
+  });
+  ctx.fillStyle=P.uiDim; ctx.font='10px Courier New';
+  ctx.fillText('[W/S] ↑↓   [E] Chế tạo   [ESC] Đóng', px+14, py+ph-14);
+}
+
+function renderGameOver(ctx) {
+  ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = '#C04040'; ctx.font='bold 36px Courier New'; ctx.textAlign='center';
+  ctx.fillText('💀 BẠN ĐÃ CHẾT 💀', W/2, H/2-40);
+  ctx.fillStyle = P.uiText; ctx.font='16px Courier New';
+  ctx.fillText(`Ngày ${G.day} · Cấp ${G.player.level} · ${G.monstersKilled} quỷ bị giết`, W/2, H/2+10);
+  ctx.fillStyle = P.uiDim; ctx.font='13px Courier New';
+  ctx.fillText('[ENTER] Chơi lại', W/2, H/2+50);
+  ctx.textAlign='left';
+}
+
+function renderWin(ctx) {
+  const t = Date.now()/400;
+  ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(0,0,W,H);
+  // Rainbow title
+  const cols = ['#FF8080','#FFD080','#80FF80','#80FFFF','#8080FF','#FF80FF'];
+  const chars = '🌾 NÔNG TRẠI LINH HỒN 🌾';
+  ctx.font='bold 28px Courier New'; ctx.textAlign='center';
+  ctx.fillStyle=cols[Math.floor(t)%cols.length];
+  ctx.fillText('✨ CHIẾN THẮNG! ✨', W/2, H/2-60);
+  ctx.fillStyle=P.uiText; ctx.font='16px Courier New';
+  ctx.fillText('Bạn đã chinh phục cả Địa Ngục lẫn Thiên Đường!', W/2, H/2-20);
+  ctx.fillStyle=P.uiDim; ctx.font='13px Courier New';
+  ctx.fillText(`Ngày ${G.day} · Cấp ${G.player.level} · ${G.cropsHarvested} cây · ${G.monstersKilled} quỷ`, W/2, H/2+20);
+  ctx.fillStyle=P.uiAccent;
+  ctx.fillText('[ENTER] Tiếp tục chơi', W/2, H/2+60);
+  ctx.textAlign='left';
+}
+
+function renderNightOverlay(ctx) {
+  // Night effect based on time
+  const h = G.timeOfDay / 60;
+  let alpha = 0;
+  if (h >= 20) alpha = Math.min(0.6, (h-20)/2*0.6);
+  else if (h < 6) alpha = 0.6;
+  else if (h < 7) alpha = 0.6 - (h-6)*0.6;
+  if (alpha > 0) {
+    ctx.fillStyle = `rgba(0,0,30,${alpha})`;
+    ctx.fillRect(0,0,W,H);
+    // Stars at night
+    if (alpha > 0.3) {
+      ctx.fillStyle = `rgba(255,255,240,${alpha-0.2})`;
+      const stars = [[100,50],[200,30],[350,80],[500,20],[650,60],[720,40],[120,90],[430,45],[580,35]];
+      stars.forEach(([sx,sy]) => { const s = Math.sin(Date.now()/600+sx)*0.4+0.6; ctx.globalAlpha=s*(alpha-0.2); ctx.fillRect(sx,sy,2,2); });
+      ctx.globalAlpha=1;
+    }
+  }
+}
+
+// ─── MAIN LOOP ───────────────────────────────────────────────
+function update(dt) {
+  if (G.scene === GAME_SCENE.PLAYING) {
+    const player = G.player;
+    const world = G.currentWorld;
+
+    // Time
+    G.timeOfDay += G.timeSpeed * dt;
+    if (G.timeOfDay >= 1440) G.timeOfDay -= 1440;
+    // Midnight auto-sleep
+    if (G.timeOfDay >= 1380 && G.timeOfDay < 1381) {
+      notify('🌙 Đã khuya! Cây cối lớn thêm...', '#6080C0');
+    }
+
+    // Update player
+    player.update(dt, world);
+
+    // Update world entities
+    world.update(dt, player);
+
+    // Player death check
+    if (player.hp <= 0) {
+      G.scene = GAME_SCENE.GAMEOVER;
+      return;
+    }
+
+    // Win check
+    if (G.bossDefeated.hell && G.bossDefeated.heaven && G.scene !== GAME_SCENE.WIN) {
+      G.scene = GAME_SCENE.WIN;
+      return;
+    }
+
+    // Camera follow
+    G.camera.x = Math.max(0, Math.min(world.width*TILE-W, player.cx - W/2));
+    G.camera.y = Math.max(0, Math.min(world.height*TILE-H, player.cy - H/2));
+
+    // Actions
+    // Number keys → select hotbar
+    for (let i=0; i<8; i++) {
+      if (pressed('Digit'+(i+1))) { player.selectedSlot = i; }
+    }
+
+    // Tool use / attack
+    if (pressed('Space') || pressed('KeyZ')) {
+      if (player.attackTimer <= 0) useSelectedTool(player, world);
+    }
+
+    // Interact
+    if (pressed('KeyE')) {
+      const sel = player.selectedItem;
+      if (sel?.item.type === 'consumable') {
+        useSelectedTool(player, world);
+      } else {
+        interactWithWorld(player, world);
+      }
+    }
+
+    // Inventory
+    if (pressed('KeyI')) G.scene = GAME_SCENE.INVENTORY;
+
+    // Portal check
+    if (!G.transitioning) {
+      const px2 = Math.floor(player.cx/TILE), py2 = Math.floor(player.cy/TILE);
+      for (let portal of world.portals) {
+        if (portal.rect) {
+          const r = portal.rect;
+          if (player.cx>=r.x && player.cx<=r.x+r.w && player.cy>=r.y && player.cy<=r.y+r.h) {
+            changeWorld(portal.targetWorld, portal.targetX, portal.targetY);
+            break;
+          }
+        } else if (px2===portal.tx && py2===portal.ty) {
+          // Check if portal tile matches
+          const tile = world.getTile(px2, py2);
+          if (tile===T.PORTAL_HELL||tile===T.CAVE_ENTRANCE||tile===T.PORTAL_HEAVEN||tile===T.HEAVEN_GATE||tile===T.STAIRS_D||tile===T.STAIRS_U) {
+            changeWorld(portal.targetWorld, portal.targetX, portal.targetY);
+            break;
+          }
+        }
+      }
+      // Edge transition: farm <-> hell1 at cave row
+      if (world.id==='farm') {
+        const caveRow = 21;
+        if (py2>=caveRow && py2<=22 && px2>=12 && px2<=14) {
+          const tileHere = world.getTile(px2, py2);
+          if (tileHere===T.PATH||tileHere===T.GRASS||tileHere===T.CAVE_ENTRANCE) {
+            // Only enter if player steps on E tile
+            if (tileHere===T.CAVE_ENTRANCE) changeWorld('hell1', 14, 2);
+          }
+        }
+      }
+      // Auto-transition at world edges (bottom=hell, top=heaven for farm)
+      if (world.id==='hell1'||world.id==='hell2'||world.id==='hell3'||world.id==='heaven1'||world.id==='heaven2'||world.id==='heaven3') {
+        if (player.y < 0) {
+          const prev = {hell2:'hell1',hell3:'hell2',heaven2:'heaven1',heaven3:'heaven2'}[world.id];
+          if (prev) changeWorld(prev, 14, 19);
+          else changeWorld('farm', 25, 3);
+        }
+        if (player.y > world.height*TILE) {
+          const next = {hell1:'hell2',hell2:'hell3',heaven1:'heaven2',heaven2:'heaven3'}[world.id];
+          if (next) changeWorld(next, 14, 2);
+        }
+      }
+    }
+
+    // Transition animation
+    if (G.transitioning) {
+      G.transitionAlpha += dt / 300;
+      if (G.transitionAlpha >= 1) {
+        doWorldChange();
+        G.transitionAlpha = 1;
+        setTimeout(() => { G.transitioning = false; G.transitionAlpha = 0; }, 400);
+      }
+    }
+
+  } else if (G.scene === GAME_SCENE.INVENTORY) {
+    if (pressed('KeyI') || pressed('Escape')) G.scene = GAME_SCENE.PLAYING;
+    for (let i=0; i<8; i++) if (pressed('Digit'+(i+1))) G.player.selectedSlot=i;
+    if (pressed('KeyE')) {
+      const sel = G.player.selectedItem;
+      if (sel?.item.type==='consumable') useSelectedTool(G.player, G.currentWorld);
+    }
+
+  } else if (G.scene === GAME_SCENE.DIALOG) {
+    if (pressed('Escape') || pressed('KeyE') || pressed('Space')) {
+      // Check if NPC has shop/rest
+      const npc = G.activeNPC;
+      if (pressed('KeyF')) {
+        if (npc?.def?.shop?.buy) {
+          G.scene = GAME_SCENE.SHOP;
+          G.activeShop = {...npc.def.shop, cursor:0};
+          return;
+        }
+        if (npc?.def?.shop?.craft) {
+          G.scene = GAME_SCENE.CRAFT;
+          G.activeCraft = {...npc.def.shop, cursor:0};
+          return;
+        }
+        if (npc?.def?.rest) {
+          if (G.player.gold >= npc.def.rest.price) {
+            G.player.gold -= npc.def.rest.price;
+            G.scene = GAME_SCENE.PLAYING;
+            advanceDay();
+          } else {
+            notify('Không đủ tiền!', '#E04040');
+            G.scene = GAME_SCENE.PLAYING;
+          }
+          return;
+        }
+      }
+      G.scene = GAME_SCENE.PLAYING;
+    }
+    if (pressed('KeyF')) {
+      const npc = G.activeNPC;
+      if (npc?.def?.shop?.buy) { G.scene = GAME_SCENE.SHOP; G.activeShop = {...npc.def.shop, cursor:0}; }
+      else if (npc?.def?.shop?.craft) { G.scene = GAME_SCENE.CRAFT; G.activeCraft = {...npc.def.shop, cursor:0}; }
+      else if (npc?.def?.rest) {
+        if (G.player.gold >= npc.def.rest.price) {
+          G.player.gold -= npc.def.rest.price;
+          advanceDay();
+        } else notify('Không đủ tiền!', '#E04040');
+        G.scene = GAME_SCENE.PLAYING;
+      }
+    }
+
+  } else if (G.scene === GAME_SCENE.SHOP) {
+    const s = G.activeShop;
+    if (pressed('Escape')) { G.scene = GAME_SCENE.PLAYING; return; }
+    if ((pressed('KeyW')||pressed('ArrowUp')) && s.cursor > 0) s.cursor--;
+    if ((pressed('KeyS')||pressed('ArrowDown')) && s.cursor < s.buy.length-1) s.cursor++;
+    if (pressed('KeyE') || pressed('Space')) {
+      const item = s.buy[s.cursor];
+      if (item && G.player.gold >= item.price) {
+        G.player.gold -= item.price;
+        G.player.addItem(item.item, item.qty);
+        SFX.coin();
+        notify(`Mua: ${item.item.name} x${item.qty}`, '#FFD700');
+      } else notify('Không đủ tiền!', '#E04040');
+    }
+
+  } else if (G.scene === GAME_SCENE.CRAFT) {
+    const s = G.activeCraft;
+    if (pressed('Escape')) { G.scene = GAME_SCENE.PLAYING; return; }
+    if ((pressed('KeyW')||pressed('ArrowUp')) && s.cursor > 0) s.cursor--;
+    if ((pressed('KeyS')||pressed('ArrowDown')) && s.cursor < s.craft.length-1) s.cursor++;
+    if (pressed('KeyE') || pressed('Space')) {
+      const recipe = s.craft[s.cursor];
+      const canCraft = recipe.materials.every(m => G.player.countItem(m.item.id) >= m.qty) && G.player.gold >= recipe.price;
+      if (canCraft) {
+        G.player.gold -= recipe.price;
+        recipe.materials.forEach(m => G.player.removeItem(m.item.id, m.qty));
+        G.player.addItem(recipe.result, 1);
+        SFX.levelup();
+        notify(`Chế tạo: ${recipe.result.name}!`, '#D4A040');
+      } else notify('Không đủ nguyên liệu!', '#E04040');
+    }
+
+  } else if (G.scene === GAME_SCENE.GAMEOVER) {
+    if (pressed('Enter')) {
+      // Restart
+      G.worlds = {};
+      G.bossDefeated = {hell:false, heaven:false};
+      G.day=1; G.timeOfDay=360; G.monstersKilled=0; G.cropsHarvested=0; G.daysSurvived=0;
+      init();
+    }
+  } else if (G.scene === GAME_SCENE.WIN) {
+    if (pressed('Enter')) G.scene = GAME_SCENE.PLAYING;
+  }
+}
+
+function render() {
+  ctx.clearRect(0,0,W,H);
+
+  if (G.scene === GAME_SCENE.GAMEOVER) { renderGameOver(ctx); return; }
+  if (G.scene === GAME_SCENE.WIN) { renderWin(ctx); return; }
+
+  // World render
+  if (G.currentWorld) G.currentWorld.render(ctx, G.camera.x, G.camera.y);
+
+  // Player render
+  if (G.player) {
+    G.player.draw(ctx, G.player.x - G.camera.x, G.player.y - G.camera.y);
+  }
+
+  // Portal indicators
+  if (G.currentWorld) {
+    const w = G.currentWorld;
+    for (let p of w.portals) {
+      if (!p.rect && p.tx !== undefined) {
+        const sx = p.tx*TILE - G.camera.x, sy = p.ty*TILE - G.camera.y;
+        if (sx>-TILE&&sx<W&&sy>-TILE&&sy<H) {
+          const t = Date.now()/400;
+          ctx.fillStyle=`rgba(255,220,80,${0.4+Math.sin(t)*0.2})`;
+          ctx.font='14px serif'; ctx.textAlign='center';
+          ctx.fillText('↓', sx+TILE/2, sy);
+          ctx.textAlign='left';
+        }
+      }
+    }
+  }
+
+  // Night overlay
+  renderNightOverlay(ctx);
+
+  // HUD
+  if (G.scene === GAME_SCENE.PLAYING || G.scene === GAME_SCENE.DIALOG) {
+    renderHUD(ctx, G.player);
+  }
+  if (G.scene === GAME_SCENE.INVENTORY) {
+    renderHUD(ctx, G.player);
+    renderInventory(ctx, G.player);
+  }
+  if (G.scene === GAME_SCENE.DIALOG) renderDialog(ctx);
+  if (G.scene === GAME_SCENE.SHOP) { renderHUD(ctx, G.player); renderShop(ctx, G.player); }
+  if (G.scene === GAME_SCENE.CRAFT) { renderHUD(ctx, G.player); renderCraft(ctx, G.player); }
+
+  // Transition overlay
+  if (G.transitioning && G.transitionAlpha > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(1,G.transitionAlpha)})`;
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+let lastTime = 0;
+function gameLoop(ts) {
+  const dt = Math.min(50, ts - (lastTime || ts));
+  lastTime = ts;
+  flushInput();
+  update(dt);
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// ─── TITLE SCREEN ────────────────────────────────────────────
+const titleScreen = document.getElementById('titleScreen');
+document.addEventListener('keydown', e => {
+  if (e.code === 'Enter' && titleScreen.style.opacity !== '0') {
+    titleScreen.style.opacity = '0';
+    setTimeout(() => { titleScreen.style.display='none'; init(); requestAnimationFrame(gameLoop); }, 1000);
+  }
+}, {once:false});
+
+// Pre-cache common tiles
+setTimeout(() => {
+  [T.GRASS,T.DIRT,T.TILLED,T.WATERED,T.PATH,T.PATH_STONE,T.STONE_WALL,T.STONE_FLOOR,
+   T.WOOD_WALL,T.WOOD_FLOOR,T.TREE,T.ROCK,T.SAND,T.FENCE_H,T.FENCE_V,T.ASH,T.BRIMSTONE,
+   T.HELL_FLOOR,T.HELL_WALL,T.CLOUD_F,T.CLOUD_LIGHT,T.CLOUD_S,T.GOLD_FLOOR,T.GOLD_PATH,
+   T.HEAVEN_WALL,T.BED,T.CHEST,T.SHIPPING_BOX,T.WELL,T.HOUSE_WALL,T.HOUSE_ROOF,
+   T.HOUSE_DOOR,T.HOUSE_WINDOW,T.SHOP_WALL,T.INN_WALL,T.SMITH_WALL,T.STAIRS_D,T.STAIRS_U
+  ].forEach(t => getTile(t, 0));
+}, 100);
+</script>
+</body>
+</html>
